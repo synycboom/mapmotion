@@ -7,7 +7,8 @@
     "predev": "node scripts/build-countries.mjs && node scripts/build-cities.mjs",
     "dev": "next dev",
     "build": "next build",
-    "start": "next start"
+    "start": "next start",
+    "test:agents": "node --test \"agent-tests/*.test.mjs\""
   },
   "dependencies": {
     "@mapmotion/engine": "*",

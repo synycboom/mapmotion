@@ -15,3 +15,4 @@ export * from './audio';
 export * from './exif';
 export * from './regions';
 export * from './annotate';
+export * from './director';

@@ -1,0 +1,59 @@
+/* The AI Director dock (components/DirectorDock.tsx). The chat inside #agent-app is
+   drawn by the open agentic web runtime in public/editor/runtime, which reads the
+   --ns-* variables below. White text sits on --ns-primary and --ns-accent, so both
+   stay dark enough for 4.5:1 contrast. */
+.director-dock { font-size: 13px; color: #e6edf5; }
+.director-heading { font-size: 15px; font-weight: 600; margin: 0 0 6px; }
+.director-lede { margin: 0 0 6px; line-height: 1.45; color: #c9d4e3; }
+.director-note { margin: 0 0 8px; font-size: 11px; line-height: 1.4; color: #8899b3; }
+#assistant-status { font-size: 11px; color: #8899b3; margin: 0 0 8px; }
+
+#agent-app {
+  --ns-font: system-ui, sans-serif;
+  --ns-bg: #0d1524;
+  --ns-fg: #e6edf5;
+  --ns-primary: #c2410c;
+  --ns-accent: #9a3412;
+  --ns-border: #2c3d5c;
+  --ns-panelbg: #0f1a2c;
+  --ns-msgbg: #1c2a42;
+  --ns-muted: #9fb0c8;
+}
+#agent-app.ns-composed-app [data-ns-slot="chat"] { height: 460px; }
+#agent-app .ns-chat { background: var(--ns-bg); }
+#agent-app input[type="checkbox"],
+#agent-app input[type="radio"] { width: auto; }
+#agent-app .ns-header { flex-wrap: wrap; }
+#agent-app .ns-settings-body label { margin: 4px 0; font-weight: 400; }
+#agent-app .ns-w-label { font-family: inherit; }
+#agent-app .ns-widget label { margin: 0; }
+#agent-app .ns-w-radio label,
+#agent-app .ns-w-multi label,
+#agent-app .ns-w-toggle { font-weight: 400; }
+#agent-app .ns-w-toggle { font-size: 13px; }
+#agent-app button { margin: 0; }
+#agent-app .ns-w-choice { color: var(--ns-fg); }
+#agent-app .ns-devtoggle:not(.on):hover,
+#agent-app .ns-modal-close:hover { background: transparent; }
+#agent-app input, #agent-app textarea, #agent-app select {
+  background: #111c2e; color: #e6edf5; border-color: #34496b;
+}
+
+/* site.js's confirmation dialog sits under <body>, outside #agent-app. */
+.assistant-review {
+  max-width: 420px; border: 1px solid #34496b; border-radius: 10px;
+  background: #0f1a2c; color: #e6edf5; padding: 18px 20px; font: 14px system-ui, sans-serif;
+}
+.assistant-review::backdrop { background: rgba(5, 10, 20, 0.7); }
+.assistant-review h2 { font-size: 17px; margin: 0 0 8px; }
+.assistant-review dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 12px 0; }
+.assistant-review dt { color: #9fb0c8; }
+.assistant-review dd { margin: 0; }
+.assistant-review details { margin: 10px 0 14px; font-size: 12px; color: #9fb0c8; }
+.assistant-review pre { white-space: pre-wrap; word-break: break-word; }
+.assistant-review button {
+  border-radius: 6px; padding: 8px 14px; font-size: 14px; cursor: pointer;
+  background: #c2410c; color: #fff; border: 1px solid #c2410c; margin-right: 8px;
+}
+.assistant-review button.assistant-decline { background: #1c2a42; border-color: #34496b; color: #e6edf5; }
+body > dialog:not(.assistant-review) { background: #0f1a2c; color: #e6edf5; border: 1px solid #34496b; border-radius: 10px; }

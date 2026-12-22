@@ -23,6 +23,16 @@ import {
   type PlaceHit,
   type Project,
   type TripStop,
+  BEARING_MODES,
+  DIRECTOR_MODES,
+  TRAVEL_MODES,
+  ZOOM_PRESETS,
+  checkLook,
+  checkTitles,
+  checkTripPlan,
+  type LookInput,
+  type TitlesInput,
+  type TripPlanInput,
 } from '@mapmotion/engine';
 import { FrameApplier } from '../../lib/applyFrame';
 import { exportVideo, type ExportFormat, type ExportResult } from '../../lib/exporter';
@@ -70,6 +80,13 @@ import {
   type AnnotationSetting,
 } from '../../components/AnnotatePanel';
 import { initAnalytics, track, trackOnce } from '../../lib/analytics';
+import {
+  asRecord,
+  installDirectorApi,
+  type DirectorApi,
+  type DirectorRefusal,
+} from '../../lib/director';
+import { DirectorDock } from '../../components/DirectorDock';
 
 declare global {
   interface Window {
@@ -131,6 +148,10 @@ export default function Editor() {
   const [libraryKey, setLibraryKey] = useState(0);
   const [savedAs, setSavedAs] = useState<string | null>(null);
   const [exportFormat, setExportFormat] = useState<ExportFormat>('video');
+  const exportFormatState = exportFormat;
+  // Set synchronously, so a second export can't start in the same tick as
+  // the first (the `exporting` state only changes on the next render).
+  const exportingRef = useRef(false);
   const [format, setFormat] = useState<FormatId>('16x9');
   const [speed, setSpeed] = useState(1);
   const [res, setRes] = useState(1);
@@ -843,11 +864,20 @@ export default function Editor() {
     });
   };
 
-  const runExport = async () => {
+  /**
+   * Render the video. The Export button calls it with no argument and uses
+   * the format picked in the panel; the AI Director passes its own format.
+   * Returns the result so the Director can report what was made, or null
+   * when nothing was rendered.
+   */
+  const runExport = async (formatOverride?: ExportFormat): Promise<ExportResult | null> => {
     const map = mapRef.current;
     const applier = applierRef.current;
     const proj = projectRef.current;
-    if (!map || !applier || !proj || exporting) return;
+    if (!map || !applier || !proj || exportingRef.current) return null;
+    const exportFormat = formatOverride ?? exportFormatState;
+    exportingRef.current = true;
+    if (formatOverride) setExportFormat(formatOverride);
     playingRef.current = false;
     setPlaying(false);
     setExporting(true);
@@ -855,6 +885,7 @@ export default function Editor() {
     setResult(null);
     if (downloadUrl) URL.revokeObjectURL(downloadUrl);
     setDownloadUrl(null);
+    let finished: ExportResult | null = null;
     track('export_started', {
       format: exportFormat,
       duration_s: Math.round(proj.format.durationMs / 100) / 10,
@@ -873,6 +904,7 @@ export default function Editor() {
         audio,
         onProgress: (done, total) => setProgress(done / total),
       });
+      finished = res;
       setResult(res);
       // Exposed for e2e: the outcome the user is shown, in a form a test can
       // assert on without scraping the DOM.
@@ -903,9 +935,11 @@ export default function Editor() {
         reason: String(e).slice(0, 120),
       });
     } finally {
+      exportingRef.current = false;
       setExporting(false);
       seek(playheadRef.current);
     }
+    return finished;
   };
 
   // Stops and legs must stay length-consistent: legs = stops - 1. Each
@@ -1193,6 +1227,294 @@ export default function Editor() {
       </button>
     </>
   );
+
+  // ---- AI Director ----
+  // The agent network's site actions call these through window.__mapmotion
+  // (lib/director.ts). They use the same setters as the panels above, so a
+  // change the Director makes is an ordinary edit the visitor can see and
+  // adjust. Each Director change first saves a snapshot for Undo.
+  type DirectorSnapshot = {
+    stops: TripStop[];
+    legModes: LegMode[];
+    trackGeometries: (LngLat[] | null)[];
+    legDurations: (number | null)[];
+    stopDwells: (number | null)[];
+    pinOverrides: (Partial<PinAppearance> | null)[];
+    camera: CameraSettings;
+    appearance: MapAppearance;
+    format: FormatId;
+    speed: number;
+    styleId: string;
+    title: string;
+    subtitle: string;
+    outro: boolean;
+  };
+  const directorHistoryRef = useRef<DirectorSnapshot[]>([]);
+  const directorVersionRef = useRef(0);
+  const directorApiRef = useRef<DirectorApi | null>(null);
+
+  const directorSnapshot = (): DirectorSnapshot => ({
+    stops: stops.map((s) => ({ ...s, coordinate: [...s.coordinate] as LngLat })),
+    legModes: [...legModes],
+    trackGeometries: trackGeometries.map((g) => (g ? [...g] : null)),
+    legDurations: [...legDurations],
+    stopDwells: [...stopDwells],
+    pinOverrides: [...pinOverrides],
+    camera: { ...camera, stopZooms: [...camera.stopZooms] },
+    appearance: { ...appearance, labels: { ...appearance.labels } },
+    format,
+    speed,
+    styleId,
+    title,
+    subtitle,
+    outro,
+  });
+
+  const rememberForUndo = () => {
+    directorHistoryRef.current = [...directorHistoryRef.current, directorSnapshot()].slice(-20);
+    directorVersionRef.current += 1;
+    playheadRef.current = 0;
+    setPlayheadMs(0);
+  };
+
+  const availableStyleIds = (extraStyle ? [extraStyle, ...STYLES] : STYLES).map((s) => s.id);
+  const lookOptions = {
+    styleIds: availableStyleIds,
+    formats: Object.keys(FORMATS),
+    zoomPresets: ZOOM_PRESETS.map((z) => z.id),
+    bearingModes: BEARING_MODES.map((b) => b.id),
+  };
+
+  const directorState = (): Record<string, unknown> => {
+    const proj = projectRef.current;
+    const legs = Math.max(0, stops.length - 1);
+    const shareUrl = `${window.location.origin}${window.location.pathname}${window.location.search}`;
+    return {
+      version: directorVersionRef.current,
+      stops: stops.map((s, i) => ({
+        index: i + 1,
+        name: s.name,
+        lng: s.coordinate[0],
+        lat: s.coordinate[1],
+      })),
+      legs: Array.from({ length: legs }, (_, i) => ({
+        leg: i + 1,
+        from: stops[i]?.name,
+        to: stops[i + 1]?.name,
+        mode: legModes[i] ?? 'air',
+        route: legStatuses[i] ?? 'idle',
+      })),
+      look: {
+        styleId,
+        format,
+        speed,
+        zoomPreset: camera.zoomPreset,
+        bearingMode: camera.bearingMode,
+        orbit: camera.orbit,
+        arc: Math.round(camera.arc * 100) / 100,
+        globe: appearance.projection === 'globe',
+        pitch: appearance.pitch,
+      },
+      titles: { title, subtitle, outro },
+      videoSeconds: proj ? Math.round(proj.format.durationMs / 100) / 10 : 0,
+      size: proj ? `${proj.format.width}x${proj.format.height}` : null,
+      soundtrack: audio
+        ? { loaded: true, beatsFound: audio.track.beats?.length ?? 0 }
+        : { loaded: false },
+      exporting,
+      lastExport: result
+        ? { file: result.ext, seconds: Math.round(result.wallMs / 100) / 10, bytes: result.blob.size }
+        : null,
+      undoAvailable: directorHistoryRef.current.length > 0,
+      shareUrl,
+      options: {
+        styles: (extraStyle ? [extraStyle, ...STYLES] : STYLES).map((s) => ({ id: s.id, label: s.label })),
+        formats: Object.entries(FORMATS).map(([id, f]) => ({ id, label: f.label })),
+        legModes: DIRECTOR_MODES.map((m) => ({
+          id: m,
+          label: TRAVEL_MODES.find((t) => t.id === m)?.label ?? m,
+        })),
+        zoomPresets: ZOOM_PRESETS.map((z) => ({ id: z.id, label: z.label, hint: z.hint })),
+        bearingModes: BEARING_MODES.map((b) => ({ id: b.id, label: b.label })),
+      },
+    };
+  };
+
+  const directorExportCheck = (input: unknown): Record<string, unknown> | DirectorRefusal => {
+    const fmt = asRecord(input).format ?? 'video';
+    if (fmt !== 'video' && fmt !== 'gif') {
+      return { ok: false, reason: 'format must be "video" or "gif".', field: 'format' };
+    }
+    const proj = projectRef.current;
+    if (!proj) return { ok: false, reason: 'The trip needs at least two stops before it can be exported.' };
+    if (exportingRef.current || exporting) return { ok: false, reason: 'An export is already running.' };
+    if (!mapRef.current || !ready) return { ok: false, reason: 'The map is still loading. Try again in a moment.' };
+    return {
+      ok: true,
+      format: fmt,
+      stops: stops.map((s) => s.name).join(' → '),
+      seconds: Math.round(proj.format.durationMs / 100) / 10,
+      size: `${proj.format.width}x${proj.format.height}`,
+      styleId,
+    };
+  };
+
+  directorApiRef.current = {
+    version: 1,
+    getState: directorState,
+    searchPlaces: async (query, limit) => {
+      const q = typeof query === 'string' ? query.trim() : '';
+      if (q.length < 2) return { ok: false, reason: 'Search for at least two characters.', field: 'query' };
+      const n = Math.min(8, Math.max(1, Number(limit) || 5));
+      const res = await fetch(`/api/geocode?q=${encodeURIComponent(q.slice(0, 120))}&limit=${n}`);
+      if (!res.ok) throw new Error(`Place search answered ${res.status}`);
+      const body = (await res.json()) as { results?: PlaceHit[] };
+      return {
+        ok: true,
+        results: (body.results ?? []).slice(0, n).map((h) => ({
+          name: h.name,
+          detail: h.country,
+          lng: h.coordinate[0],
+          lat: h.coordinate[1],
+        })),
+      };
+    },
+    setTrip: (input) => {
+      if (exporting) return { ok: false, reason: 'Wait for the export to finish first.' };
+      const raw = asRecord(input);
+      const checked = checkTripPlan({
+        stops: Array.isArray(raw.stops) ? (raw.stops as TripPlanInput['stops']) : (undefined as never),
+        legModes: raw.legModes as string[] | undefined,
+      });
+      if (!checked.ok) return checked;
+      rememberForUndo();
+      trackOnce('project_edited', { via: 'director' });
+      setStops(checked.stops);
+      setLegModes(checked.legModes);
+      setTrackGeometries(checked.legModes.map(() => null));
+      setLegDurations(checked.legModes.map(() => null));
+      setStopDwells([]);
+      editStopZooms(() => []);
+      editPinOverrides(() => []);
+      setSelected(null);
+      return {
+        ok: true,
+        stops: checked.stops.map((s) => s.name),
+        legModes: checked.legModes,
+        note: 'The trip is on the map. Road legs fetch their route in the background.',
+      };
+    },
+    setLook: (input) => {
+      if (exporting) return { ok: false, reason: 'Wait for the export to finish first.' };
+      const checked = checkLook(asRecord(input) as LookInput, lookOptions);
+      if (!checked.ok) return checked;
+      const p = checked.patch;
+      rememberForUndo();
+      if (p.format) setFormat(p.format as FormatId);
+      if (p.speed !== undefined) setSpeed(p.speed);
+      if (
+        p.zoomPreset !== undefined ||
+        p.bearingMode !== undefined ||
+        p.orbit !== undefined ||
+        p.arc !== undefined
+      ) {
+        setCamera((prev) => ({
+          ...prev,
+          zoomPreset: p.zoomPreset ?? prev.zoomPreset,
+          bearingMode: (p.bearingMode as CameraSettings['bearingMode']) ?? prev.bearingMode,
+          orbit: p.orbit ?? prev.orbit,
+          arc: p.arc ?? prev.arc,
+        }));
+      }
+      if (p.globe !== undefined || p.pitch !== undefined) {
+        setAppearance((prev) => ({
+          ...prev,
+          projection: p.globe === undefined ? prev.projection : p.globe ? 'globe' : 'mercator',
+          pitch: p.pitch ?? prev.pitch,
+        }));
+      }
+      if (p.styleId && p.styleId !== styleId) void switchStyle(p.styleId);
+      return { ok: true, changed: p };
+    },
+    setTitles: (input) => {
+      if (exporting) return { ok: false, reason: 'Wait for the export to finish first.' };
+      const checked = checkTitles(asRecord(input) as TitlesInput);
+      if (!checked.ok) return checked;
+      rememberForUndo();
+      const p = checked.patch;
+      if (p.title !== undefined) setTitle(p.title);
+      if (p.subtitle !== undefined) setSubtitle(p.subtitle);
+      if (p.outro !== undefined) setOutro(p.outro);
+      return { ok: true, changed: p };
+    },
+    snapToBeat: () => {
+      if (!audio) {
+        return {
+          ok: false,
+          reason: 'No soundtrack is loaded. The visitor adds their own music file in the Sound panel first.',
+        };
+      }
+      if (!audio.track.beats?.length) {
+        return { ok: false, reason: 'No beat was found in the soundtrack, so there is nothing to snap to.' };
+      }
+      if (!projectRef.current) return { ok: false, reason: 'The trip needs at least two stops first.' };
+      rememberForUndo();
+      snapToBeat();
+      return { ok: true, note: 'Every leg and pause now lasts a whole number of beats.' };
+    },
+    playPreview: () => {
+      const proj = projectRef.current;
+      if (!proj || !applierRef.current) return { ok: false, reason: 'The map is still loading.' };
+      if (exporting) return { ok: false, reason: 'An export is running.' };
+      seek(0);
+      if (!playingRef.current) togglePlay();
+      return { ok: true, playing: true, seconds: Math.round(proj.format.durationMs / 100) / 10 };
+    },
+    undo: () => {
+      if (exporting) return { ok: false, reason: 'Wait for the export to finish first.' };
+      const prev = directorHistoryRef.current.at(-1);
+      if (!prev) return { ok: false, reason: 'There is no Director change to undo.' };
+      directorHistoryRef.current = directorHistoryRef.current.slice(0, -1);
+      directorVersionRef.current += 1;
+      setStops(prev.stops);
+      setLegModes(prev.legModes);
+      setTrackGeometries(prev.trackGeometries);
+      setLegDurations(prev.legDurations);
+      setStopDwells(prev.stopDwells);
+      setPinOverrides(prev.pinOverrides);
+      setCamera(prev.camera);
+      setAppearance(prev.appearance);
+      setFormat(prev.format);
+      setSpeed(prev.speed);
+      setTitle(prev.title);
+      setSubtitle(prev.subtitle);
+      setOutro(prev.outro);
+      setSelected(null);
+      if (prev.styleId !== styleId) void switchStyle(prev.styleId);
+      return { ok: true, restored: prev.stops.map((s) => s.name) };
+    },
+    checkExport: directorExportCheck,
+    exportVideo: async (input) => {
+      const checked = directorExportCheck(input);
+      if (checked.ok === false) return checked;
+      const check = checked as { format: ExportFormat; seconds: number; size: string };
+      // Start the render and return at once. A render takes about as long
+      // as the video plays, longer than one chat message may wait, and the
+      // page shows its own progress bar and Download button. The Director
+      // reads the outcome later from getState().exporting / lastExport.
+      void runExport(check.format);
+      return {
+        ok: true,
+        started: true,
+        format: check.format,
+        seconds: check.seconds,
+        size: check.size,
+        note: 'Rendering has started in the browser. The Export panel shows progress, and a Download button when it is done.',
+      };
+    },
+  };
+
+  useEffect(() => installDirectorApi(directorApiRef), []);
 
   const panels = [
     {
@@ -1676,7 +1998,7 @@ export default function Editor() {
           ))}
         </div>
         <button
-          onClick={runExport}
+          onClick={() => void runExport()}
           data-testid="export-button"
           disabled={!ready || exporting || !project}
           style={{ ...btn, background: '#e8590c', borderColor: '#e8590c' }}
@@ -1772,6 +2094,7 @@ export default function Editor() {
       narrow={narrow}
       activeId={activePanel}
       onActivate={setActivePanel}
+      aside={<DirectorDock />}
       storyboard={
         <Storyboard
           stops={stops}
