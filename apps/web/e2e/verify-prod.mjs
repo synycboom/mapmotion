@@ -18,8 +18,9 @@ const page = await browser.newPage({ viewport: { width: 1100, height: 800 } });
 const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));
 
-console.log(`Loading ${URL_BASE} …`);
-await page.goto(URL_BASE, { waitUntil: 'networkidle', timeout: 60_000 });
+// `/` is the landing page; the editor lives at `/editor`.
+console.log(`Loading ${URL_BASE}/editor …`);
+await page.goto(`${URL_BASE}/editor`, { waitUntil: 'networkidle', timeout: 60_000 });
 await page.waitForTimeout(4000); // let the map settle
 await page.screenshot({ path: '/tmp/mapmotion-prod.png' });
 console.log('Screenshot saved. Page errors:', errors.length ? errors : 'none');

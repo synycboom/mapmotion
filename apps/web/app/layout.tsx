@@ -1,11 +1,13 @@
 import type { ReactNode } from 'react';
 import type { Viewport } from 'next';
-import 'maplibre-gl/dist/maplibre-gl.css';
 
 export const metadata = {
   title: 'Mapmotion — animated map videos',
   description: 'Build an animated map video in the browser and export it as MP4 or GIF.',
 };
+
+// The MapLibre stylesheet is imported by the editor's own layout, so the
+// landing page doesn't download map CSS it never uses.
 
 /**
  * `maximumScale` is deliberately left alone — pinch-zoom is an accessibility
