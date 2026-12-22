@@ -5,17 +5,28 @@ Animated map video maker for content creators — browser-based, MapLibre-render
 ## Structure
 
 - `packages/engine` — pure-TS deterministic animation engine (`sceneAt()`, van Wijk camera flights, easing, great-circle routes, Quick-mode compiler). No DOM imports; runs in Node.
-- `apps/web` — Next.js 15 editor + WebCodecs exporter (H.264 → VP9 → VP8 fallback, mp4/webm muxing).
+- `apps/web` — Next.js 15 app: the landing page at `/`, and the editor + WebCodecs exporter (H.264 → VP9 → VP8 fallback, mp4/webm muxing) at `/editor`.
 
 ## Develop
 
 ```bash
 npm install
 npm test          # engine unit tests (vitest)
-npm run dev       # editor at localhost:3000
+npm run dev       # landing at localhost:3000, editor at localhost:3000/editor
 npm run build
 npm run e2e       # headless export proof (needs Playwright chromium + ffprobe)
+npm run e2e:landing  # landing page + old-link redirect (browser checks need chromium)
 ```
+
+## Routes
+
+The editor used to live at `/`, and it keeps the whole project in the query
+string, so links people have shared look like `/?s=Paris,…`. `/` is now the
+landing page; `apps/web/middleware.ts` sends any `/` request that has a query
+on to `/editor` with the same parameters, so those links still open their
+project. Demo video slots on the landing page are listed at the top of
+`apps/web/app/page.tsx`: set a slot's `src` to a file under `public/` and it
+plays instead of the placeholder.
 
 ## Deploy (Vercel)
 
