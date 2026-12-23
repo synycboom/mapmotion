@@ -164,3 +164,18 @@ body > dialog:not(.assistant-review) { background: #0f1a2c; color: #e6edf5; bord
 .director-apply-all {
   align-self: flex-start;
 }
+
+/* The sample run's label. */
+.director-sample {
+  margin: 0 0 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid #2563eb;
+  background: rgba(37, 99, 235, 0.12);
+  font-size: 12px;
+  line-height: 1.4;
+  color: #c7d2fe;
+}
+.director-sample strong { color: #fff; }
+/* In the sample run nothing goes to an AI provider, so the provider note is hidden. */
+.director-dock[data-sample='true'] .director-note { display: none; }

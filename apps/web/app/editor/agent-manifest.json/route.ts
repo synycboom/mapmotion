@@ -1,5 +1,6 @@
 import manifest from '../../../agent/agent-manifest.json';
 import { DIRECTOR_ROUTER_PATH, inferenceConfig, publicOrigin } from '../../../lib/directorInference';
+import { SAMPLE_ROUTER_PATH } from '../../../lib/directorSample';
 
 /**
  * The AI Director's agent manifest (open agentic web spec §3.3), at
@@ -8,8 +9,10 @@ import { DIRECTOR_ROUTER_PATH, inferenceConfig, publicOrigin } from '../../../li
  *
  * When the deployment has its own AI key (lib/directorInference.ts), the
  * default router becomes this site's proxy, marked publisher_funded, so
- * visitors can use the Director without a key. Otherwise the file is served
- * unchanged and visitors bring their own key.
+ * visitors can use the Director without a key. Otherwise the default router
+ * is the sample run's scripted model (lib/directorSample.ts), marked mock:
+ * it plays the example trips with no key, and a visitor who adds their own
+ * key moves to byok_router, a real model.
  */
 export const dynamic = 'force-dynamic';
 
@@ -23,8 +26,14 @@ export function GET(req: Request) {
     llm_router: Record<string, unknown>;
   };
   const cfg = inferenceConfig();
-  if (cfg) {
-    const origin = publicOrigin(req);
+  const origin = publicOrigin(req);
+  if (!cfg) {
+    body.llm_router = {
+      base_url: `${origin}${SAMPLE_ROUTER_PATH}`,
+      mock: true,
+      byok_router: manifest.llm_router.byok_router,
+    };
+  } else {
     body.llm_router = {
       base_url: `${origin}${DIRECTOR_ROUTER_PATH}`,
       publisher_funded: true,

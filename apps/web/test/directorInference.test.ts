@@ -53,11 +53,17 @@ describe('HourlyBudget', () => {
 });
 
 describe('the manifest route', () => {
-  it('serves the published manifest unchanged, with CORS, when the site has no key', async () => {
+  it('points the default router at the sample script, marked mock, when the site has no key', async () => {
     delete process.env.DIRECTOR_LLM_API_KEY;
     const res = GET(new Request('https://mapmotion.example/editor/agent-manifest.json'));
     expect(res.headers.get('access-control-allow-origin')).toBe('*');
-    expect(await res.json()).toEqual(manifest);
+    const body = await res.json();
+    expect(body.llm_router).toEqual({
+      base_url: 'https://mapmotion.example/api/director-sample/v1',
+      mock: true,
+      byok_router: manifest.llm_router.byok_router,
+    });
+    expect({ ...body, llm_router: manifest.llm_router }).toEqual(manifest);
   });
   it('points the default router at the site proxy when the site has a key', async () => {
     process.env.DIRECTOR_LLM_API_KEY = 'test-key';

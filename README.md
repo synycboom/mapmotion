@@ -105,10 +105,19 @@ apps/web/scripts/build-director.sh <agentic-web checkout>          # build
 apps/web/scripts/build-director.sh <agentic-web checkout> --check  # verify
 ```
 
-### Letting visitors try it without a key
+### The sample run (no key at all)
 
-By default every visitor brings their own AI key. To pay for visitors' model
-calls instead (spec §4, "Default inference"), set these in Vercel's project
+With no site key set, the manifest's default router is `/api/director-sample/v1`,
+marked `mock`: a scripted stand-in for the AI model (`lib/directorSample.ts`).
+The Director panel says so and turns its three examples into one-click sample
+runs. They use the real network, the real site actions and place search, and
+end in the Apply cards, so anyone can watch the agents work. Any other request
+gets a note that the sample only plays those trips. A visitor who adds their own
+key moves to `byok_router`, a real model, and can ask for anything.
+
+### Letting visitors use a real model without a key
+
+To pay for visitors' model calls instead (spec §4, "Default inference"), set these in Vercel's project
 settings and redeploy:
 
 | Variable | Default | What it does |

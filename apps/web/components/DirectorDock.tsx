@@ -1,6 +1,7 @@
 'use client';
 
-import { memo, useEffect } from 'react';
+import { memo, useEffect, useState } from 'react';
+import { SAMPLE_TRIPS } from '../lib/directorSample';
 import type { DirectorProposal } from '../lib/director';
 
 /**
@@ -30,22 +31,42 @@ const MOUNT_HTML = `
 const SITE_SCRIPT = '/editor/site.js';
 
 /**
- * Example requests. A tap puts one in the Director's message box, ready to
- * send or edit; it sends nothing by itself. Every place in them is in the
- * editor's own place index, so they work offline from the geocoder too.
+ * Example requests. With a real model, a tap puts one in the Director's
+ * message box, ready to send or edit. In the sample run, a tap sends it, since
+ * the scripted model plays only these. Every place in them is in the editor's
+ * own place index, so they work offline from the geocoder too.
  */
-const EXAMPLES = [
-  'Two weeks in Japan by train: Tokyo, Kyoto, Osaka and Hiroshima, vertical for Reels',
-  'A road trip down the California coast from San Francisco to Los Angeles',
-  'Flights from Bangkok to London, then Paris and Rome by train, on the paper map',
-];
+const EXAMPLES = SAMPLE_TRIPS.map((t) => t.request);
 
-function fillExample(text: string) {
+function fillExample(text: string, send: boolean) {
   const input = document.querySelector<HTMLInputElement | HTMLTextAreaElement>('#ns-input');
   if (!input) return;
   input.value = text;
   input.dispatchEvent(new Event('input', { bubbles: true }));
-  input.focus();
+  const sendButton = document.querySelector<HTMLButtonElement>('#ns-send');
+  if (send && sendButton && !sendButton.disabled) sendButton.click();
+  else input.focus();
+}
+
+/**
+ * Whether the Director runs the sample: the runtime's "In use" line says it
+ * uses the mock router, which the manifest makes the site's scripted model
+ * when the site has no AI key. A visitor who saves their own key leaves it.
+ */
+function inSample(): boolean {
+  return /mock/i.test(document.querySelector('#ns-in-use')?.textContent ?? '');
+}
+
+function useSampleMode(): boolean {
+  const [sample, setSample] = useState(false);
+  useEffect(() => {
+    const update = () => setSample(inSample());
+    update();
+    const observer = new MutationObserver(update);
+    observer.observe(document.body, { subtree: true, childList: true, characterData: true });
+    return () => observer.disconnect();
+  }, []);
+  return sample;
 }
 
 /** The runtime's mount. Static and memoised so React never redraws it. */
@@ -86,12 +107,14 @@ function DirectorDockInner({
   onApplyAll,
   onDiscard,
 }: DirectorDockProps) {
+  const sample = useSampleMode();
   return (
     <section
       id="assistant"
       className="director-dock"
       aria-labelledby="director-heading"
       data-testid="director-dock"
+      data-sample={sample ? 'true' : 'false'}
     >
       <h2 id="director-heading" className="director-heading">
         <span aria-hidden="true">🎬</span> AI Director
@@ -135,10 +158,23 @@ function DirectorDockInner({
           )}
         </div>
       )}
-      <div className="director-examples" aria-label="Example requests">
-        <span>Try:</span>
+      {sample && (
+        <p className="director-sample" data-testid="director-sample">
+          <strong>Sample run, no AI key needed.</strong> Nothing goes to an AI provider: a scripted stand-in plays the
+          AI model, so it runs only the three example trips below, using the real agents and editor tools. Add your own key in ⚙ AI model settings
+          to ask for anything.
+        </p>
+      )}
+      <div className="director-examples" aria-label={sample ? 'Sample runs' : 'Example requests'}>
+        <span>{sample ? 'Run a sample:' : 'Try:'}</span>
         {EXAMPLES.map((text) => (
-          <button key={text} type="button" onClick={() => fillExample(text)} title="Put this in the message box">
+          <button
+            key={text}
+            type="button"
+            onClick={() => fillExample(text, inSample())}
+            title={sample ? 'Send this to the Director' : 'Put this in the message box'}
+          >
+            {sample ? '▶ ' : ''}
             {text}
           </button>
         ))}
