@@ -15,7 +15,6 @@ import { memo, useEffect } from 'react';
  * runtime fills the data-ns-slot elements.
  */
 const MOUNT_HTML = `
-<p class="director-lede">Describe a trip and the Director builds the fly-through: stops, travel, map style, camera and title card. You can change anything it does by hand.</p>
 <p class="director-note">Your messages and this project's settings go to the AI provider you choose in the settings below. You confirm before a video is rendered.</p>
 <p id="assistant-status" role="status">Connecting the Director… If this message stays, the Director could not load. The editor still works without it.</p>
 <div id="agent-app">

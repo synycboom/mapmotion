@@ -237,7 +237,9 @@ export function EditorShell({
         top: 0,
         right: 0,
         bottom: narrow ? 'calc(58px + env(safe-area-inset-bottom, 0px))' : 0,
-        width: asideDocked ? ASIDE_PX : `min(${DRAWER_PX}px, 100vw)`,
+        // On a phone the drawer takes the whole width: a sliver of map
+        // beside it is no use.
+        width: asideDocked ? ASIDE_PX : narrow ? '100vw' : `min(${DRAWER_PX}px, 100vw)`,
         boxSizing: 'border-box',
         background: '#0b1220',
         borderLeft: '1px solid #1c2a42',
@@ -247,28 +249,32 @@ export function EditorShell({
         padding: '10px 14px 14px',
       }}
     >
+      {aside}
       {!asideDocked && onAsideClose ? (
         <button
           data-testid="aside-close"
           onClick={onAsideClose}
           aria-label="Close the AI Director"
           style={{
-            alignSelf: 'flex-end',
-            background: 'transparent',
+            // Over the heading's right end. Drawn after it, so it is the
+            // element that takes the click.
+            position: 'absolute',
+            top: 10,
+            right: 14,
+            zIndex: 2,
+            background: '#0b1220',
             border: '1px solid #2c3d5c',
             color: '#9fb0c8',
             borderRadius: 4,
-            fontSize: 11,
+            fontSize: 12,
             lineHeight: 1,
-            padding: '3px 7px',
+            padding: '5px 8px',
             cursor: 'pointer',
-            marginBottom: -24,
           }}
         >
           ✕
         </button>
       ) : null}
-      {aside}
     </aside>
   ) : null;
   const dockRoom = aside && asideDocked && asideOpen ? ASIDE_PX : 0;
