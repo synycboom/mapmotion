@@ -71,6 +71,9 @@ import {
 import { saveProject, type SavedProject } from '../../lib/projectLibrary';
 import { Timeline } from '../../components/Timeline';
 import { useNarrow, usePreviewFit } from '../../lib/responsive';
+
+/** Widest screen where the AI Director is a drawer rather than a column. */
+const DOCK_MIN_PX = 1280;
 import { EditorShell } from '../../components/EditorShell';
 import { Storyboard } from '../../components/Storyboard';
 import { RegionPanel, type RegionSetting } from '../../components/RegionPanel';
@@ -183,6 +186,12 @@ export default function Editor() {
 
   // ---- responsive layout ----
   const narrow = useNarrow();
+  // Below this width the AI Director would squeeze the preview, so it is a
+  // drawer that opens from the header instead of a docked column.
+  const compact = useNarrow(DOCK_MIN_PX - 1);
+  const [directorChoice, setDirectorChoice] = useState<boolean | null>(null);
+  const directorOpen = directorChoice ?? !compact;
+  const directorDocked = !compact;
   const previewRef = useRef<HTMLDivElement>(null);
   const fitDims = scaledDims(format, res);
   // Stacked, the preview gets half the screen and the controls scroll under
@@ -1225,6 +1234,22 @@ export default function Editor() {
       >
         {copied ? 'Link copied ✓' : 'Share link'}
       </button>
+      <button
+        data-testid="director-toggle"
+        aria-controls="director-drawer"
+        aria-expanded={directorOpen}
+        onClick={() => setDirectorChoice(!directorOpen)}
+        title={directorOpen ? 'Hide the AI Director' : 'Ask the AI Director'}
+        style={{
+          ...btn,
+          padding: '5px 11px',
+          fontSize: 12,
+          background: directorOpen ? '#c2410c' : '#1c2a42',
+          borderColor: directorOpen ? '#c2410c' : '#34496b',
+        }}
+      >
+        🎬 {directorOpen ? 'AI Director' : 'Ask the Director'}
+      </button>
     </>
   );
 
@@ -2095,6 +2120,9 @@ export default function Editor() {
       activeId={activePanel}
       onActivate={setActivePanel}
       aside={<DirectorDock />}
+      asideOpen={directorOpen}
+      asideDocked={directorDocked}
+      onAsideClose={() => setDirectorChoice(false)}
       storyboard={
         <Storyboard
           stops={stops}

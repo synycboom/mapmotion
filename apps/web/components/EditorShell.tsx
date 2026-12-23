@@ -16,6 +16,10 @@ import { useEffect, useState, type ReactNode } from 'react';
  * group rather than lengthening a scroll.
  */
 
+/** Width of the docked aside, and the most the drawer takes on a tablet. */
+export const ASIDE_PX = 360;
+const DRAWER_PX = 400;
+
 export interface PanelDef {
   id: string;
   label: string;
@@ -33,6 +37,9 @@ export function EditorShell({
   stage,
   storyboard,
   aside,
+  asideOpen = true,
+  asideDocked = false,
+  onAsideClose,
   narrow,
   activeId,
   onActivate,
@@ -46,6 +53,14 @@ export function EditorShell({
    * never unmounted, because a script outside React draws into it.
    */
   aside?: ReactNode;
+  /** Whether the aside shows. Hidden, it stays mounted (display: none). */
+  asideOpen?: boolean;
+  /**
+   * Docked: a column at the right that the layout makes room for (wide
+   * screens). Otherwise a drawer over the right edge, with a close button.
+   */
+  asideDocked?: boolean;
+  onAsideClose?: () => void;
   narrow: boolean;
   activeId: string | null;
   onActivate: (id: string | null) => void;
@@ -70,13 +85,16 @@ export function EditorShell({
       style={{
         display: 'flex',
         flexDirection: narrow ? 'row' : 'column',
-        gap: 4,
-        padding: narrow ? '6px 8px' : '8px 6px',
+        gap: narrow ? 2 : 4,
+        padding: narrow ? '6px 4px' : '8px 6px',
         background: '#0d1524',
         borderRight: narrow ? undefined : '1px solid #1c2a42',
         borderTop: narrow ? '1px solid #1c2a42' : undefined,
         flexShrink: 0,
         overflowX: narrow ? 'auto' : undefined,
+        // On a phone the tabs share the width; if they still don't fit they
+        // scroll, but without a scrollbar drawn under them.
+        scrollbarWidth: narrow ? 'none' : undefined,
         // On a phone the rail is the primary navigation, so it is pinned to
         // the viewport rather than the document. `sticky` looked right and
         // wasn't: the nearest scrolling ancestor is the body, so it only
@@ -106,7 +124,9 @@ export function EditorShell({
               flexDirection: 'column',
               alignItems: 'center',
               gap: 2,
-              width: narrow ? 62 : 56,
+              width: narrow ? undefined : 56,
+              flex: narrow ? '1 0 42px' : undefined,
+              minWidth: narrow ? 42 : undefined,
               padding: '7px 2px',
               background: on ? '#1c2a42' : 'transparent',
               border: `1px solid ${on ? '#34496b' : 'transparent'}`,
@@ -198,8 +218,64 @@ export function EditorShell({
     </div>
   ) : null;
 
+  /**
+   * The aside sits after <main> in both layouts, at the same place in the
+   * tree, so switching between the phone and desktop layouts never unmounts
+   * it. It is drawn with position: fixed either way: docked, <main> leaves it
+   * a column of room; otherwise it slides over the right edge.
+   */
+  const asideBox = aside ? (
+    <aside
+      id="director-drawer"
+      data-testid="aside"
+      data-docked={asideDocked ? '1' : '0'}
+      aria-label="AI Director"
+      style={{
+        display: asideOpen ? 'flex' : 'none',
+        flexDirection: 'column',
+        position: 'fixed',
+        top: 0,
+        right: 0,
+        bottom: narrow ? 'calc(58px + env(safe-area-inset-bottom, 0px))' : 0,
+        width: asideDocked ? ASIDE_PX : `min(${DRAWER_PX}px, 100vw)`,
+        boxSizing: 'border-box',
+        background: '#0b1220',
+        borderLeft: '1px solid #1c2a42',
+        boxShadow: asideDocked ? undefined : '-12px 0 32px rgba(0,0,0,0.5)',
+        zIndex: asideDocked ? 5 : 30,
+        overflowY: 'auto',
+        padding: '10px 14px 14px',
+      }}
+    >
+      {!asideDocked && onAsideClose ? (
+        <button
+          data-testid="aside-close"
+          onClick={onAsideClose}
+          aria-label="Close the AI Director"
+          style={{
+            alignSelf: 'flex-end',
+            background: 'transparent',
+            border: '1px solid #2c3d5c',
+            color: '#9fb0c8',
+            borderRadius: 4,
+            fontSize: 11,
+            lineHeight: 1,
+            padding: '3px 7px',
+            cursor: 'pointer',
+            marginBottom: -24,
+          }}
+        >
+          ✕
+        </button>
+      ) : null}
+      {aside}
+    </aside>
+  ) : null;
+  const dockRoom = aside && asideDocked && asideOpen ? ASIDE_PX : 0;
+
   if (narrow) {
     return (
+      <>
       <main
         data-testid="editor-shell"
         style={{
@@ -210,7 +286,18 @@ export function EditorShell({
           paddingBottom: 'calc(58px + env(safe-area-inset-bottom, 0px))',
         }}
       >
-        <div style={{ padding: '8px 12px', borderBottom: '1px solid #1c2a42' }}>{header}</div>
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 8,
+            flexWrap: 'wrap',
+            padding: '8px 12px',
+            borderBottom: '1px solid #1c2a42',
+          }}
+        >
+          {header}
+        </div>
         <section data-testid="preview-pane" style={{ padding: 12, minWidth: 0 }}>
           {stage}
         </section>
@@ -218,20 +305,24 @@ export function EditorShell({
         <div data-testid="controls" style={{ flex: 1, minHeight: 0 }}>
           {panel}
         </div>
-        {aside ? (
-          <div data-testid="aside" style={{ padding: '4px 12px 16px', borderTop: '1px solid #1c2a42' }}>
-            {aside}
-          </div>
-        ) : null}
         {rail}
       </main>
+      {asideBox}
+      </>
     );
   }
 
   return (
+    <>
     <main
       data-testid="editor-shell"
-      style={{ display: 'flex', flexDirection: 'column', height: '100dvh', overflow: 'hidden' }}
+      style={{
+        display: 'flex',
+        flexDirection: 'column',
+        height: '100dvh',
+        overflow: 'hidden',
+        marginRight: dockRoom,
+      }}
     >
       <div
         style={{
@@ -264,23 +355,9 @@ export function EditorShell({
           {stage}
           {storyboard}
         </section>
-        {aside ? (
-          <aside
-            data-testid="aside"
-            style={{
-              width: 360,
-              flexShrink: 0,
-              boxSizing: 'border-box',
-              borderLeft: '1px solid #1c2a42',
-              background: '#0b1220',
-              overflowY: 'auto',
-              padding: '12px 14px',
-            }}
-          >
-            {aside}
-          </aside>
-        ) : null}
       </div>
     </main>
+    {asideBox}
+    </>
   );
 }
