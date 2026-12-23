@@ -179,3 +179,7 @@ body > dialog:not(.assistant-review) { background: #0f1a2c; color: #e6edf5; bord
 .director-sample strong { color: #fff; }
 /* In the sample run nothing goes to an AI provider, so the provider note is hidden. */
 .director-dock[data-sample='true'] .director-note { display: none; }
+/* Keep the phone header on one row: "Ask the Director" becomes "Director". */
+@media (max-width: 440px) {
+  .director-ask-word { display: none; }
+}

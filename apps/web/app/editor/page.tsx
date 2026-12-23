@@ -1254,7 +1254,7 @@ export default function Editor() {
           borderColor: directorOpen ? '#c2410c' : '#34496b',
         }}
       >
-        🎬 {directorOpen ? 'AI Director' : 'Ask the Director'}
+        🎬 {directorOpen ? 'AI Director' : <><span className="director-ask-word">Ask the </span>Director</>}
       </button>
     </>
   );
