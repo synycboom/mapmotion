@@ -1,6 +1,7 @@
 'use client';
 
 import { memo, useEffect } from 'react';
+import type { DirectorProposal } from '../lib/director';
 
 /**
  * The AI Director's chat.
@@ -9,7 +10,8 @@ import { memo, useEffect } from 'react';
  * (public/editor/runtime), booted by public/editor/site.js. React draws the
  * empty mount once and never touches it again: the markup below is static,
  * so React has nothing to reconcile inside it, and `memo` with no props keeps
- * the component from re-rendering at all.
+ * that part from re-rendering at all. The proposal cards above it are
+ * ordinary React and change as the Director proposes.
  *
  * Keep the ids. site.js uses #assistant-status and #agent-app, and the
  * runtime fills the data-ns-slot elements.
@@ -46,7 +48,8 @@ function fillExample(text: string) {
   input.focus();
 }
 
-function DirectorDockInner() {
+/** The runtime's mount. Static and memoised so React never redraws it. */
+const RuntimeMount = memo(function RuntimeMount() {
   useEffect(() => {
     // Load once per page. A module script runs once even if this effect
     // re-runs (React may mount twice in development), but the tag is
@@ -57,7 +60,32 @@ function DirectorDockInner() {
     s.src = SITE_SCRIPT;
     document.body.appendChild(s);
   }, []);
+  return <div dangerouslySetInnerHTML={{ __html: MOUNT_HTML }} />;
+});
 
+export interface DirectorDockProps {
+  proposals: DirectorProposal[];
+  reviewChanges: boolean;
+  onReviewChange: (on: boolean) => void;
+  onApply: (id: string) => void;
+  onApplyAll: () => void;
+  onDiscard: (id: string) => void;
+}
+
+const KIND_LABEL: Record<string, string> = {
+  trip: 'Trip',
+  look: 'Look and camera',
+  titles: 'Titles',
+};
+
+function DirectorDockInner({
+  proposals,
+  reviewChanges,
+  onReviewChange,
+  onApply,
+  onApplyAll,
+  onDiscard,
+}: DirectorDockProps) {
   return (
     <section
       id="assistant"
@@ -68,6 +96,45 @@ function DirectorDockInner() {
       <h2 id="director-heading" className="director-heading">
         <span aria-hidden="true">🎬</span> AI Director
       </h2>
+      <label className="director-review">
+        <input
+          type="checkbox"
+          checked={reviewChanges}
+          onChange={(e) => onReviewChange(e.target.checked)}
+          data-testid="director-review"
+        />
+        Ask before the Director changes the project
+      </label>
+      {proposals.length > 0 && (
+        <div className="director-proposals" role="region" aria-label="Changes waiting for you" data-testid="director-proposals">
+          <p className="director-proposals-head">
+            {proposals.length === 1 ? 'The Director suggests a change' : `The Director suggests ${proposals.length} changes`}
+          </p>
+          {proposals.map((p) => (
+            <div key={p.id} className="director-proposal" data-testid="director-proposal" data-kind={p.change.kind}>
+              <strong>{KIND_LABEL[p.change.kind] ?? p.change.kind}</strong>
+              <ul>
+                {p.lines.map((line, i) => (
+                  <li key={i}>{line}</li>
+                ))}
+              </ul>
+              <div className="director-proposal-actions">
+                <button type="button" className="director-apply" onClick={() => onApply(p.id)}>
+                  Apply
+                </button>
+                <button type="button" onClick={() => onDiscard(p.id)}>
+                  Discard
+                </button>
+              </div>
+            </div>
+          ))}
+          {proposals.length > 1 && (
+            <button type="button" className="director-apply director-apply-all" onClick={onApplyAll}>
+              Apply all {proposals.length}
+            </button>
+          )}
+        </div>
+      )}
       <div className="director-examples" aria-label="Example requests">
         <span>Try:</span>
         {EXAMPLES.map((text) => (
@@ -76,7 +143,7 @@ function DirectorDockInner() {
           </button>
         ))}
       </div>
-      <div dangerouslySetInnerHTML={{ __html: MOUNT_HTML }} />
+      <RuntimeMount />
     </section>
   );
 }

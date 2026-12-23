@@ -85,10 +85,16 @@ import {
 import { initAnalytics, track, trackOnce } from '../../lib/analytics';
 import {
   asRecord,
+  describeChange,
   installDirectorApi,
   type DirectorApi,
+  type DirectorChange,
+  type DirectorProposal,
   type DirectorRefusal,
 } from '../../lib/director';
+
+/** localStorage key for the visitor's "review the Director's changes" switch. */
+const REVIEW_KEY = 'mapmotion.director.review';
 import { DirectorDock } from '../../components/DirectorDock';
 
 declare global {
@@ -1275,6 +1281,16 @@ export default function Editor() {
     outro: boolean;
   };
   const directorHistoryRef = useRef<DirectorSnapshot[]>([]);
+  const [proposals, setProposals] = useState<DirectorProposal[]>([]);
+  const proposalSeqRef = useRef(0);
+  const [reviewChanges, setReviewChanges] = useState(true);
+  useEffect(() => {
+    if (window.localStorage.getItem(REVIEW_KEY) === 'off') setReviewChanges(false);
+  }, []);
+  const toggleReview = (on: boolean) => {
+    setReviewChanges(on);
+    window.localStorage.setItem(REVIEW_KEY, on ? 'on' : 'off');
+  };
   const directorVersionRef = useRef(0);
   const directorApiRef = useRef<DirectorApi | null>(null);
 
@@ -1351,6 +1367,8 @@ export default function Editor() {
         ? { file: result.ext, seconds: Math.round(result.wallMs / 100) / 10, bytes: result.blob.size }
         : null,
       undoAvailable: directorHistoryRef.current.length > 0,
+      reviewChanges,
+      waitingForVisitor: proposals.map((x) => ({ id: x.id, kind: x.change.kind, summary: x.lines })),
       shareUrl,
       options: {
         styles: (extraStyle ? [extraStyle, ...STYLES] : STYLES).map((s) => ({ id: s.id, label: s.label })),
@@ -1384,6 +1402,101 @@ export default function Editor() {
     };
   };
 
+  // A Director change is applied by one of these. With review on (the
+  // default, as the spec asks that a write is shown before it runs), the
+  // Director only proposes; these run when the visitor presses Apply.
+  const applyChange = (change: DirectorChange, remember = true): Record<string, unknown> => {
+    if (remember) rememberForUndo();
+    trackOnce('project_edited', { via: 'director' });
+    if (change.kind === 'trip') {
+      const { stops: next, legModes: modes } = change.trip;
+      setStops(next);
+      setLegModes(modes);
+      setTrackGeometries(modes.map(() => null));
+      setLegDurations(modes.map(() => null));
+      setStopDwells([]);
+      editStopZooms(() => []);
+      editPinOverrides(() => []);
+      setSelected(null);
+      return {
+        ok: true,
+        applied: true,
+        stops: next.map((x) => x.name),
+        legModes: modes,
+        note: 'The trip is on the map. Road legs fetch their route in the background.',
+      };
+    }
+    if (change.kind === 'look') {
+      const p = change.look;
+      if (p.format) setFormat(p.format as FormatId);
+      if (p.speed !== undefined) setSpeed(p.speed);
+      if (
+        p.zoomPreset !== undefined ||
+        p.bearingMode !== undefined ||
+        p.orbit !== undefined ||
+        p.arc !== undefined
+      ) {
+        setCamera((prev) => ({
+          ...prev,
+          zoomPreset: p.zoomPreset ?? prev.zoomPreset,
+          bearingMode: (p.bearingMode as CameraSettings['bearingMode']) ?? prev.bearingMode,
+          orbit: p.orbit ?? prev.orbit,
+          arc: p.arc ?? prev.arc,
+        }));
+      }
+      if (p.globe !== undefined || p.pitch !== undefined) {
+        setAppearance((prev) => ({
+          ...prev,
+          projection: p.globe === undefined ? prev.projection : p.globe ? 'globe' : 'mercator',
+          pitch: p.pitch ?? prev.pitch,
+        }));
+      }
+      if (p.styleId && p.styleId !== styleId) void switchStyle(p.styleId);
+      return { ok: true, applied: true, changed: p };
+    }
+    const p = change.titles;
+    if (p.title !== undefined) setTitle(p.title);
+    if (p.subtitle !== undefined) setSubtitle(p.subtitle);
+    if (p.outro !== undefined) setOutro(p.outro);
+    return { ok: true, applied: true, changed: p };
+  };
+
+  const proposeOrApply = (change: DirectorChange): Record<string, unknown> => {
+    if (!reviewChanges) return applyChange(change);
+    const id = `p${++proposalSeqRef.current}`;
+    const proposal: DirectorProposal = { id, change, lines: describeChange(change, styleLabel) };
+    // A newer proposal of the same kind replaces the one waiting.
+    setProposals((prev) => [...prev.filter((x) => x.change.kind !== change.kind), proposal]);
+    setDirectorChoice((prev) => (prev === false ? true : prev));
+    return {
+      ok: true,
+      proposed: true,
+      proposalId: id,
+      summary: proposal.lines,
+      note: 'Shown to the visitor in the Director panel. Nothing changes until they press Apply. Do not say it is on the map yet.',
+    };
+  };
+
+  const applyProposal = (id: string) => {
+    const p = proposals.find((x) => x.id === id);
+    if (!p) return;
+    applyChange(p.change);
+    setProposals((prev) => prev.filter((x) => x.id !== id));
+  };
+  const applyAllProposals = () => {
+    // Trip first, so the look and titles land on the new trip.
+    const order = { trip: 0, look: 1, titles: 2 } as const;
+    // One Undo takes them all back.
+    if (proposals.length) rememberForUndo();
+    [...proposals]
+      .sort((a, b) => order[a.change.kind] - order[b.change.kind])
+      .forEach((p) => applyChange(p.change, false));
+    setProposals([]);
+  };
+  const discardProposal = (id: string) => setProposals((prev) => prev.filter((x) => x.id !== id));
+  const styleLabel = (id: string) =>
+    (extraStyle ? [extraStyle, ...STYLES] : STYLES).find((x) => x.id === id)?.label ?? id;
+
   directorApiRef.current = {
     version: 1,
     getState: directorState,
@@ -1412,65 +1525,19 @@ export default function Editor() {
         legModes: raw.legModes as string[] | undefined,
       });
       if (!checked.ok) return checked;
-      rememberForUndo();
-      trackOnce('project_edited', { via: 'director' });
-      setStops(checked.stops);
-      setLegModes(checked.legModes);
-      setTrackGeometries(checked.legModes.map(() => null));
-      setLegDurations(checked.legModes.map(() => null));
-      setStopDwells([]);
-      editStopZooms(() => []);
-      editPinOverrides(() => []);
-      setSelected(null);
-      return {
-        ok: true,
-        stops: checked.stops.map((s) => s.name),
-        legModes: checked.legModes,
-        note: 'The trip is on the map. Road legs fetch their route in the background.',
-      };
+      return proposeOrApply({ kind: 'trip', trip: { stops: checked.stops, legModes: checked.legModes } });
     },
     setLook: (input) => {
       if (exporting) return { ok: false, reason: 'Wait for the export to finish first.' };
       const checked = checkLook(asRecord(input) as LookInput, lookOptions);
       if (!checked.ok) return checked;
-      const p = checked.patch;
-      rememberForUndo();
-      if (p.format) setFormat(p.format as FormatId);
-      if (p.speed !== undefined) setSpeed(p.speed);
-      if (
-        p.zoomPreset !== undefined ||
-        p.bearingMode !== undefined ||
-        p.orbit !== undefined ||
-        p.arc !== undefined
-      ) {
-        setCamera((prev) => ({
-          ...prev,
-          zoomPreset: p.zoomPreset ?? prev.zoomPreset,
-          bearingMode: (p.bearingMode as CameraSettings['bearingMode']) ?? prev.bearingMode,
-          orbit: p.orbit ?? prev.orbit,
-          arc: p.arc ?? prev.arc,
-        }));
-      }
-      if (p.globe !== undefined || p.pitch !== undefined) {
-        setAppearance((prev) => ({
-          ...prev,
-          projection: p.globe === undefined ? prev.projection : p.globe ? 'globe' : 'mercator',
-          pitch: p.pitch ?? prev.pitch,
-        }));
-      }
-      if (p.styleId && p.styleId !== styleId) void switchStyle(p.styleId);
-      return { ok: true, changed: p };
+      return proposeOrApply({ kind: 'look', look: checked.patch });
     },
     setTitles: (input) => {
       if (exporting) return { ok: false, reason: 'Wait for the export to finish first.' };
       const checked = checkTitles(asRecord(input) as TitlesInput);
       if (!checked.ok) return checked;
-      rememberForUndo();
-      const p = checked.patch;
-      if (p.title !== undefined) setTitle(p.title);
-      if (p.subtitle !== undefined) setSubtitle(p.subtitle);
-      if (p.outro !== undefined) setOutro(p.outro);
-      return { ok: true, changed: p };
+      return proposeOrApply({ kind: 'titles', titles: checked.patch });
     },
     snapToBeat: () => {
       if (!audio) {
@@ -2119,7 +2186,16 @@ export default function Editor() {
       narrow={narrow}
       activeId={activePanel}
       onActivate={setActivePanel}
-      aside={<DirectorDock />}
+      aside={
+        <DirectorDock
+          proposals={proposals}
+          reviewChanges={reviewChanges}
+          onReviewChange={toggleReview}
+          onApply={applyProposal}
+          onApplyAll={applyAllProposals}
+          onDiscard={discardProposal}
+        />
+      }
       asideOpen={directorOpen}
       asideDocked={directorDocked}
       onAsideClose={() => setDirectorChoice(false)}

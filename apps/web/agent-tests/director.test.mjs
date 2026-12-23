@@ -459,3 +459,28 @@ test("no API key or token is published in the agent files", async () => {
   const runtime = await readdir(new URL("runtime/", EDITOR));
   assert.ok(runtime.includes("LICENSE.txt"));
 });
+
+test("a change the visitor must review comes back as proposed, and the tools say so", async () => {
+  const editor = new FakeEditor();
+  globalThis.window = { __mapmotion: editor };
+  editor.setTrip = (args) => {
+    editor.record("setTrip", args);
+    return { ok: true, proposed: true, proposalId: "p1", summary: ["New trip with 2 stops"] };
+  };
+  const { SiteActions } = await import("../public/editor/site-actions.js");
+  const result = await SiteActions.setTrip({
+    stops: [
+      { name: "Bolzano", lng: 11.3398, lat: 46.4907 },
+      { name: "Verona", lng: 10.9916, lat: 45.4386 },
+    ],
+  });
+  assert.equal(result.proposed, true);
+  assert.equal(editor.state.version, 0, "a proposal changes nothing until Apply");
+  // The agents are told what a proposal means, so they never claim it is on the map.
+  const o = { styles: ["liberty"], formats: ["16x9"], legModes: ["air"], zoomPresets: ["auto"], bearingModes: ["fixed"] };
+  for (const make of [SiteActions.setTripAction, SiteActions.setLookAction, SiteActions.setTitlesAction]) {
+    assert.match(make(o).description, /proposed true/);
+  }
+  const network = JSON.parse(await readFile(new URL("../public/editor/mapmotion_director.network.json", import.meta.url), "utf8"));
+  assert.match(JSON.stringify(network), /press Apply/);
+});
