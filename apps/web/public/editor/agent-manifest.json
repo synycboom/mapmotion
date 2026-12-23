@@ -1,0 +1,90 @@
+{
+  "brand": "MapMotion AI Director",
+  "networks": [
+    {
+      "name": "mapmotion_director",
+      "front_man": "director",
+      "hocon": "./mapmotion_director.network.json",
+      "description": "Describe a trip and the AI Director turns it into an animated map fly-through: stops, travel modes, map style, camera and title card, ready to export.",
+      "tags": [
+        "agentified-website",
+        "maps",
+        "travel",
+        "video"
+      ],
+      "sample_queries": [
+        "Make a video of my 6 days in the Dolomites: Bolzano, Ortisei, Cortina d'Ampezzo, then Lake Garda, driving the whole way",
+        "Make it vertical for Instagram Reels, with the paper map style and the title Dolomites 2026",
+        "Slow it down and let the camera turn around each stop",
+        "Undo that",
+        "Export the video",
+        "Add my favourite song to the video"
+      ]
+    }
+  ],
+  "llm_router": {
+    "base_url": "https://api.otari.ai/api/v1",
+    "mock": false,
+    "byok_router": "https://api.otari.ai/api/v1"
+  },
+  "allowed_peers": [],
+  "peer_policy": {
+    "mode": "closed",
+    "deny_origins": [],
+    "note": "Local agents and the editor's own actions only. Other agent sites may call this network; it calls none."
+  },
+  "agent_mcp": {
+    "protocol": "nsdeploy-agent-mcp/v1",
+    "network": "mapmotion_director",
+    "front_man": "director",
+    "available": false,
+    "reason": "The Director runs in the visitor's browser; there is no hosted MCP facade."
+  },
+  "theme": {
+    "primary": "#e8590c"
+  },
+  "linking": {
+    "protocol": "nsdeploy-link/v1",
+    "exports": [
+      {
+        "network": "mapmotion_director",
+        "front_man": "director",
+        "aliases": [
+          "mapmotion_director",
+          "director",
+          "mapmotion"
+        ],
+        "url": "mapmotion_director"
+      }
+    ],
+    "imports": [],
+    "link_updates": {
+      "mode": "browser-local"
+    }
+  },
+  "deployment": {
+    "mode": "static",
+    "self_contained_runtime": true,
+    "browser_mock": false,
+    "direct_byok": true,
+    "direct_mcp_requires_cors": true,
+    "public_mcp_facade": false
+  },
+  "actions": {
+    "version": 1,
+    "module": "./site-actions.js",
+    "bridge": "./bridge/action-bridge.html",
+    "agentTools": [
+      "get_project",
+      "search_places",
+      "set_trip",
+      "set_look",
+      "set_titles",
+      "snap_to_beat",
+      "play_preview",
+      "undo_director_change",
+      "build_editor_link",
+      "export_video"
+    ]
+  }
+}

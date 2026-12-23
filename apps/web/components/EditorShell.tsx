@@ -32,6 +32,7 @@ export function EditorShell({
   header,
   stage,
   storyboard,
+  aside,
   narrow,
   activeId,
   onActivate,
@@ -40,6 +41,11 @@ export function EditorShell({
   header: ReactNode;
   stage: ReactNode;
   storyboard?: ReactNode;
+  /**
+   * Always-mounted side content (the AI Director). Unlike a panel it is
+   * never unmounted, because a script outside React draws into it.
+   */
+  aside?: ReactNode;
   narrow: boolean;
   activeId: string | null;
   onActivate: (id: string | null) => void;
@@ -212,6 +218,11 @@ export function EditorShell({
         <div data-testid="controls" style={{ flex: 1, minHeight: 0 }}>
           {panel}
         </div>
+        {aside ? (
+          <div data-testid="aside" style={{ padding: '4px 12px 16px', borderTop: '1px solid #1c2a42' }}>
+            {aside}
+          </div>
+        ) : null}
         {rail}
       </main>
     );
@@ -253,6 +264,22 @@ export function EditorShell({
           {stage}
           {storyboard}
         </section>
+        {aside ? (
+          <aside
+            data-testid="aside"
+            style={{
+              width: 360,
+              flexShrink: 0,
+              boxSizing: 'border-box',
+              borderLeft: '1px solid #1c2a42',
+              background: '#0b1220',
+              overflowY: 'auto',
+              padding: '12px 14px',
+            }}
+          >
+            {aside}
+          </aside>
+        ) : null}
       </div>
     </main>
   );

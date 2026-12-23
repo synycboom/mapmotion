@@ -1,0 +1,7 @@
+{
+  "protocol": "nsdeploy-agent-mcp/v1",
+  "network": "mapmotion_director",
+  "front_man": "director",
+  "available": false,
+  "reason": "The Director runs in the visitor's browser; there is no hosted MCP facade."
+}

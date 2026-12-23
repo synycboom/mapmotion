@@ -11,7 +11,8 @@
     "dev": "npm run dev -w web",
     "e2e": "node apps/web/e2e/export-test.mjs",
     "e2e:landing": "node apps/web/e2e/landing-test.mjs",
-    "build:countries": "node scripts/build-countries.mjs"
+    "build:countries": "node scripts/build-countries.mjs",
+    "test:agents": "npm run test:agents -w web"
   },
   "devDependencies": {
     "i18n-iso-countries": "^7.14.0",

@@ -12,6 +12,7 @@ Animated map video maker for content creators — browser-based, MapLibre-render
 ```bash
 npm install
 npm test          # engine unit tests (vitest)
+npm run test:agents  # AI Director network, actions and dialog (node:test, scripted model)
 npm run dev       # landing at localhost:3000, editor at localhost:3000/editor
 npm run build
 npm run e2e       # headless export proof (needs Playwright chromium + ffprobe)
@@ -57,6 +58,60 @@ honoured, and the anonymous id identifies a browser, not a person.
 
 The funnel is `editor_opened` → `project_edited` → `preview_played` →
 `export_started` → `export_completed`.
+
+## AI Director (open agentic web)
+
+The editor has an **AI Director**: describe a trip in plain language ("6 days in
+the Dolomites, driving from Bolzano") and it builds the fly-through — finds each
+place, orders the stops, picks travel modes, chooses a map style, frame, camera
+and pacing, writes the title card, plays the preview and, once you confirm,
+starts the export. Everything it does is an ordinary edit in the panels, and
+**Undo** puts back its last change.
+
+It is an agent network published under the
+[Worldwide Agentic Web MVP spec](https://github.com/cognizant-ai-labs/agentic-web/blob/main/docs/worldwide_agentic_web_mvp_spec.md)
+(profile 0.3) and runs entirely in the visitor's browser with their own LLM key.
+
+- **Network URL:** `https://<host>/editor/mapmotion_director`
+- **Manifest:** `apps/web/public/editor/agent-manifest.json` (served with CORS)
+- **Network:** `mapmotion_director.hocon` is the source of truth; the build
+  writes `mapmotion_director.network.json`. Three agents: `director` (front
+  agent, talks to you), `trip_planner` (place search and route) and
+  `look_designer` (style, frame, camera, titles).
+- **Site actions** (`site-actions.js`): `get_project`, `search_places`,
+  `set_trip`, `set_look`, `set_titles`, `snap_to_beat`, `play_preview`,
+  `undo_director_change`, `build_editor_link` and `export_video` (asks you
+  first). Each one calls the editor's `window.__mapmotion` object
+  (`apps/web/lib/director.ts`), whose checks live in
+  `packages/engine/src/director.ts`.
+- **Runtime:** `apps/web/public/editor/runtime/` is an unchanged copy of the
+  reference runtime from `cognizant-ai-labs/agentic-web`
+  (`skills/agentify-website/runtime`, Apache 2.0, see its `LICENSE.txt`), at
+  commit `1dea725`. Don't edit it; copy it again to update.
+- **Other agent sites** can run the Director in their own page. They get two
+  shared reads through `bridge/bridge-actions.js` — place search and editor
+  links — so a travel site's assistant can hand its visitor a MapMotion link
+  that opens the trip ready to export. The Director calls no other sites.
+- **Your key:** pick a provider in ⚙ AI model settings in the Director panel.
+  The key stays in this browser and goes only to that provider. Your messages
+  and the project's settings (stops, style, titles) go to that provider too.
+  To remove it, delete the setup in the settings panel.
+
+Rebuild the network after editing the `.hocon` or the manifest, with
+`build_network.mjs` from a checkout of the agentic-web repository:
+
+```bash
+node <agentic-web>/skills/agentify-website/scripts/build_network.mjs \
+  apps/web/public/editor/mapmotion_director.hocon \
+  --manifest apps/web/public/editor/agent-manifest.json
+```
+
+Check a deployment against the challenge's Stage 1 rules (needs Chrome for the
+page part):
+
+```bash
+node <agentic-web>/conformance/check_site.mjs https://<host>/editor
+```
 
 ## Determinism rules
 
@@ -259,7 +314,8 @@ to point at a different OSRM-compatible instance.
 ## Tests
 
 ```bash
-npm test                                    # 304 engine unit tests
+npm test                                    # engine unit tests
+npm run test:agents                         # AI Director network + actions + dialog
 node apps/web/e2e/export-test.mjs           # headless export proof
 xvfb-run -a node apps/web/e2e/headful-style-test.mjs   # remote vector style + export
 xvfb-run -a node apps/web/e2e/quickmode-test.mjs       # full Quick mode UI flow

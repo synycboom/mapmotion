@@ -1,0 +1,19 @@
+{
+  "protocol": "nsdeploy-link/v1",
+  "exports": [
+    {
+      "network": "mapmotion_director",
+      "front_man": "director",
+      "aliases": [
+        "mapmotion_director",
+        "director",
+        "mapmotion"
+      ],
+      "url": "mapmotion_director"
+    }
+  ],
+  "imports": [],
+  "link_updates": {
+    "mode": "browser-local"
+  }
+}
