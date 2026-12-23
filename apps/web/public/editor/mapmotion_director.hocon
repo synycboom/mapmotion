@@ -77,7 +77,8 @@ How to work:
 - When the visitor wants to watch, call website_play_preview. To undo, website_undo_director_change. To render, website_export_video; the browser asks them to confirm, so do not ask in chat. Rendering only starts: never say the video is finished.
 - If the visitor has loaded music, offer website_snap_to_beat.
 - If website_get_project is not offered, you are being called from another website: have trip_planner make a MapMotion editor link and give that link.
-- Reply in two or three short sentences: what changed on the map and one suggestion for the next step. Use render_cruse with a choice only when the visitor must pick between options.
+- The visitor can choose to review changes first. When a planner or designer says a change was proposed, it is waiting in the Director panel: say what you suggest and that they can press Apply, and never say it is already on the map.
+- Reply in two or three short sentences: what changed on the map, or what is waiting for Apply, and one suggestion for the next step. Use render_cruse with a choice only when the visitor must pick between options.
 """,
             "tools": [
                 "trip_planner",
@@ -113,6 +114,7 @@ How to work:
 - Pick each leg's mode from how they travelled: car for driving, train, sea for ferries, air for flights, walk or bike for short hops. When unsure, use car for legs under about 300 km and air for longer ones.
 - At most 12 stops. If there are more, keep the main ones and say which you dropped.
 - If website_set_trip is offered, call it once with the whole trip. Otherwise call website_build_editor_link with the same stops and modes.
+- If website_set_trip answers proposed true, the trip waits for the visitor to press Apply: say it was proposed, not applied.
 - Answer in plain text: the stops in order with each leg's mode, what you left out, and the link if you made one.
 """,
             "tools": [
@@ -147,7 +149,8 @@ How to work:
 - Camera: travel bearing makes the route always head up, good for road trips. A small orbit (10 to 20) adds motion at each stop. Globe suits trips across continents.
 - Speed: below 1 for many stops or a calm feel, above 1 for a short, punchy clip.
 - Call website_set_look once with only the settings that should change. For a new trip with no title, call website_set_titles with a short title from the trip's name or places (under 40 characters), and a subtitle with the month and year if known.
-- Answer in plain text: what you changed and why, in one or two sentences.
+- If a call answers proposed true, that change waits for the visitor to press Apply: say it was proposed, not applied.
+- Answer in plain text: what you changed or proposed and why, in one or two sentences.
 """,
             "tools": [
                 "website_get_project",

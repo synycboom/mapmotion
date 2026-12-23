@@ -1,4 +1,5 @@
 import type { MutableRefObject } from 'react';
+import type { CheckedLook, CheckedTitles, TravelMode, TripStop } from '@mapmotion/engine';
 
 /**
  * The editor's side of the AI Director.
@@ -102,4 +103,70 @@ export function asRecord(input: unknown): Record<string, unknown> {
   return input && typeof input === 'object' && !Array.isArray(input)
     ? (input as Record<string, unknown>)
     : {};
+}
+
+// ---- proposals ----
+// With review on, a Director change waits as a proposal until the visitor
+// presses Apply in the Director panel.
+
+
+export type DirectorChange =
+  | { kind: 'trip'; trip: { stops: TripStop[]; legModes: TravelMode[] } }
+  | { kind: 'look'; look: CheckedLook['patch'] }
+  | { kind: 'titles'; titles: CheckedTitles['patch'] };
+
+export interface DirectorProposal {
+  id: string;
+  change: DirectorChange;
+  /** What the visitor reads: one line per thing that would change. */
+  lines: string[];
+}
+
+const MODE_WORDS: Record<string, string> = {
+  air: 'fly',
+  car: 'drive',
+  moto: 'ride',
+  train: 'train',
+  sea: 'ferry',
+  bike: 'cycle',
+  walk: 'walk',
+  direct: 'straight line',
+  file: 'track',
+};
+
+const FORMAT_WORDS: Record<string, string> = {
+  '16x9': '16:9 landscape',
+  '9x16': '9:16 vertical',
+  '1x1': '1:1 square',
+};
+
+/** Plain-language lines for a proposal card. */
+export function describeChange(change: DirectorChange, styleLabel: (id: string) => string = (id) => id): string[] {
+  if (change.kind === 'trip') {
+    const { stops, legModes } = change.trip;
+    const route = stops
+      .map((s, i) => (i === 0 ? s.name : `${MODE_WORDS[legModes[i - 1] ?? 'air'] ?? 'fly'} to ${s.name}`))
+      .join(', ');
+    return [`New trip with ${stops.length} stops: ${route}`, 'Replaces the stops on the map now.'];
+  }
+  if (change.kind === 'look') {
+    const p = change.look;
+    const lines: string[] = [];
+    if (p.styleId) lines.push(`Map style: ${styleLabel(p.styleId)}`);
+    if (p.format) lines.push(`Frame: ${FORMAT_WORDS[p.format] ?? p.format}`);
+    if (p.speed !== undefined) lines.push(`Speed: ${p.speed}×`);
+    if (p.zoomPreset) lines.push(`Framing: ${p.zoomPreset}`);
+    if (p.bearingMode) lines.push(p.bearingMode === 'travel' ? 'Camera turns to follow the route' : 'Camera keeps north up');
+    if (p.orbit !== undefined) lines.push(p.orbit === 0 ? 'No turn at each stop' : `Turns ${Math.abs(p.orbit)}° at each stop`);
+    if (p.arc !== undefined) lines.push(`Camera height between stops: ${p.arc}`);
+    if (p.globe !== undefined) lines.push(p.globe ? 'Globe view' : 'Flat map');
+    if (p.pitch !== undefined) lines.push(`Tilt: ${p.pitch}°`);
+    return lines;
+  }
+  const p = change.titles;
+  const lines: string[] = [];
+  if (p.title !== undefined) lines.push(p.title ? `Title: “${p.title}”` : 'Remove the title');
+  if (p.subtitle !== undefined) lines.push(p.subtitle ? `Subtitle: “${p.subtitle}”` : 'Remove the subtitle');
+  if (p.outro !== undefined) lines.push(p.outro ? 'Add a closing card' : 'No closing card');
+  return lines;
 }

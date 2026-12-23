@@ -111,7 +111,7 @@ class SiteActions {
   static setTripAction(o) {
     return {
       name: "set_trip",
-      description: "Replace the trip on the map with these stops, in travel order, and how to travel each leg. Use only coordinates from website_search_places or website_get_project. Removes imported tracks and per-stop zooms of the old trip; the visitor can undo it with website_undo_director_change. Returns the new stop names, or ok false with a reason and nothing changed. Call it only when the visitor asks for a trip.",
+      description: "Replace the trip on the map with these stops, in travel order, and how to travel each leg. Use only coordinates from website_search_places or website_get_project. Removes imported tracks and per-stop zooms of the old trip; the visitor can undo it with website_undo_director_change. Returns the new stop names, or ok false with a reason and nothing changed. If the visitor asked to review changes first, nothing changes yet: it returns proposed true and the change waits in the Director panel until they press Apply; then say it is waiting, never that it is on the map. Call it only when the visitor asks for a trip.",
       effect: "write",
       inputSchema: {
         type: "object",
@@ -154,7 +154,7 @@ class SiteActions {
   static setLookAction(o) {
     return {
       name: "set_look",
-      description: "Change how the video looks and moves: map style, frame, playback speed, camera framing, how the camera turns and how high it arcs, globe view and tilt. Give only the settings to change; the rest stay. The visitor can undo it with website_undo_director_change. Returns what changed, or ok false with a reason and nothing changed. Call it only when the visitor asks for a trip or a change to how it looks.",
+      description: "Change how the video looks and moves: map style, frame, playback speed, camera framing, how the camera turns and how high it arcs, globe view and tilt. Give only the settings to change; the rest stay. The visitor can undo it with website_undo_director_change. Returns what changed, or ok false with a reason and nothing changed. If the visitor asked to review changes first, nothing changes yet: it returns proposed true and the change waits in the Director panel until they press Apply; then say it is waiting, never that it is on the map. Call it only when the visitor asks for a trip or a change to how it looks.",
       effect: "write",
       inputSchema: {
         type: "object",
@@ -183,7 +183,7 @@ class SiteActions {
   static setTitlesAction() {
     return {
       name: "set_titles",
-      description: "Set the title card shown over the start of the video, its subtitle, and whether an outro card repeats the title at the end. An empty string removes that line. The visitor can undo it. Returns what changed, or ok false with a reason. Call it only when the visitor asks for a trip or a title.",
+      description: "Set the title card shown over the start of the video, its subtitle, and whether an outro card repeats the title at the end. An empty string removes that line. The visitor can undo it. Returns what changed, or ok false with a reason. If the visitor asked to review changes first, nothing changes yet: it returns proposed true and the change waits in the Director panel until they press Apply; then say it is waiting, never that it is on the map. Call it only when the visitor asks for a trip or a title.",
       effect: "write",
       inputSchema: {
         type: "object",
