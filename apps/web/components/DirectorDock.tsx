@@ -27,6 +27,25 @@ const MOUNT_HTML = `
 /** Where the Director's files live; see public/editor/agent-manifest.json. */
 const SITE_SCRIPT = '/editor/site.js';
 
+/**
+ * Example requests. A tap puts one in the Director's message box, ready to
+ * send or edit; it sends nothing by itself. Every place in them is in the
+ * editor's own place index, so they work offline from the geocoder too.
+ */
+const EXAMPLES = [
+  'Two weeks in Japan by train: Tokyo, Kyoto, Osaka and Hiroshima, vertical for Reels',
+  'A road trip down the California coast from San Francisco to Los Angeles',
+  'Flights from Bangkok to London, then Paris and Rome by train, on the paper map',
+];
+
+function fillExample(text: string) {
+  const input = document.querySelector<HTMLInputElement | HTMLTextAreaElement>('#ns-input');
+  if (!input) return;
+  input.value = text;
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  input.focus();
+}
+
 function DirectorDockInner() {
   useEffect(() => {
     // Load once per page. A module script runs once even if this effect
@@ -49,6 +68,14 @@ function DirectorDockInner() {
       <h2 id="director-heading" className="director-heading">
         <span aria-hidden="true">🎬</span> AI Director
       </h2>
+      <div className="director-examples" aria-label="Example requests">
+        <span>Try:</span>
+        {EXAMPLES.map((text) => (
+          <button key={text} type="button" onClick={() => fillExample(text)} title="Put this in the message box">
+            {text}
+          </button>
+        ))}
+      </div>
       <div dangerouslySetInnerHTML={{ __html: MOUNT_HTML }} />
     </section>
   );

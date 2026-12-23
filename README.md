@@ -73,7 +73,7 @@ It is an agent network published under the
 (profile 0.3) and runs entirely in the visitor's browser with their own LLM key.
 
 - **Network URL:** `https://<host>/editor/mapmotion_director`
-- **Manifest:** `apps/web/public/editor/agent-manifest.json` (served with CORS)
+- **Manifest:** `apps/web/agent/agent-manifest.json`, served at `/editor/agent-manifest.json` with CORS by `app/editor/agent-manifest.json/route.ts`
 - **Network:** `mapmotion_director.hocon` is the source of truth; the build
   writes `mapmotion_director.network.json`. Three agents: `director` (front
   agent, talks to you), `trip_planner` (place search and route) and
@@ -97,14 +97,35 @@ It is an agent network published under the
   and the project's settings (stops, style, titles) go to that provider too.
   To remove it, delete the setup in the settings panel.
 
-Rebuild the network after editing the `.hocon` or the manifest, with
-`build_network.mjs` from a checkout of the agentic-web repository:
+Rebuild the network after editing the `.hocon` or the manifest, with a
+checkout of the agentic-web repository:
 
 ```bash
-node <agentic-web>/skills/agentify-website/scripts/build_network.mjs \
-  apps/web/public/editor/mapmotion_director.hocon \
-  --manifest apps/web/public/editor/agent-manifest.json
+apps/web/scripts/build-director.sh <agentic-web checkout>          # build
+apps/web/scripts/build-director.sh <agentic-web checkout> --check  # verify
 ```
+
+### Letting visitors try it without a key
+
+By default every visitor brings their own AI key. To pay for visitors' model
+calls instead (spec §4, "Default inference"), set these in Vercel's project
+settings and redeploy:
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `DIRECTOR_LLM_API_KEY` | none (off) | The provider key the site pays with. Setting it turns the free Director on. |
+| `DIRECTOR_LLM_BASE_URL` | `https://api.otari.ai/api/v1` | OpenAI-compatible provider to forward to. |
+| `DIRECTOR_LLM_MODEL` | `alibaba/qwen3.8-flash` | The only model the proxy will call. |
+| `DIRECTOR_LLM_MAX_TOKENS` | `2048` | Cap on each answer. |
+| `DIRECTOR_LLM_VISITOR_HOURLY` | `60` | Requests per visitor per hour. |
+| `DIRECTOR_LLM_HOURLY` | `600` | Requests per server instance per hour. |
+
+With a key set, the manifest marks `/api/director-llm/v1` as the default
+router (`publisher_funded`), and the proxy there adds the key on the server.
+It only accepts requests from this site's own pages. Its hourly budgets are
+kept in memory per serverless instance, so **also set a spending limit on the
+key at the provider**: that is the real cap. A visitor who adds their own key
+goes to `byok_router` instead, and their key never reaches the proxy.
 
 Check a deployment against the challenge's Stage 1 rules (needs Chrome for the
 page part):

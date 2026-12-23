@@ -5,7 +5,6 @@
  * Nothing else does: the API routes and pages stay same-origin.
  */
 const AGENT_FILES = [
-  '/editor/agent-manifest.json',
   '/editor/mapmotion_director.network.json',
   '/editor/mapmotion_director.hocon',
   '/editor/links.json',

@@ -95,3 +95,11 @@ body > dialog:not(.assistant-review) { background: #0f1a2c; color: #e6edf5; bord
 /* The section heading above already names the Director. */
 #agent-app .ns-header .ns-title { display: none; }
 #agent-app .ns-header { justify-content: flex-end; padding-bottom: 6px; }
+
+/* Example requests above the chat. */
+.director-examples { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 0 0 10px; font-size: 11px; color: #8899b3; }
+.director-examples button {
+  background: #111c2e; color: #c9d4e3; border: 1px solid #2c3d5c; border-radius: 999px;
+  padding: 4px 10px; font-size: 11px; line-height: 1.3; text-align: left; cursor: pointer;
+}
+.director-examples button:hover { border-color: #c2410c; color: #fff; }

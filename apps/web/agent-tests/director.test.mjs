@@ -148,7 +148,7 @@ async function loadJson(name) {
 
 async function loaded() {
   const config = await loadJson(`${NETWORK_NAME}.network.json`);
-  const manifest = await loadJson("agent-manifest.json");
+  const manifest = JSON.parse(await readFile(new URL("../agent/agent-manifest.json", import.meta.url), "utf8"));
   return { config, manifest, network: new AgentNetwork(config, NETWORK_NAME) };
 }
 
@@ -449,7 +449,7 @@ test("editor links use the editor's own URL format and mode codes", async () => 
 });
 
 test("no API key or token is published in the agent files", async () => {
-  const files = ["agent-manifest.json", `${NETWORK_NAME}.network.json`, `${NETWORK_NAME}.hocon`, "links.json", "agent-mcp.json", "site.js", "site-actions.js", "editor-link.js", "bridge/bridge-actions.js"];
+  const files = ["../../agent/agent-manifest.json", `${NETWORK_NAME}.network.json`, `${NETWORK_NAME}.hocon`, "links.json", "agent-mcp.json", "site.js", "site-actions.js", "editor-link.js", "bridge/bridge-actions.js"];
   const keyShapes = /\b(sk-[A-Za-z0-9_-]{16,}|otk_[A-Za-z0-9_]{16,}|AIza[0-9A-Za-z_-]{30,}|hf_[A-Za-z0-9]{20,}|gsk_[A-Za-z0-9]{20,})/;
   for (const file of files) {
     const text = await readFile(new URL(file, EDITOR), "utf8");
