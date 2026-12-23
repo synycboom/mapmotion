@@ -6,7 +6,7 @@
     "apps/*"
   ],
   "scripts": {
-    "test": "npm run test -w @mapmotion/engine",
+    "test": "npm run test -w @mapmotion/engine && npm run test:unit -w web",
     "build": "npm run build -w web",
     "dev": "npm run dev -w web",
     "e2e": "node apps/web/e2e/export-test.mjs",
