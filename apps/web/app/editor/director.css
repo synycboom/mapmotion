@@ -19,7 +19,11 @@
   --ns-msgbg: #1c2a42;
   --ns-muted: #9fb0c8;
 }
-#agent-app.ns-composed-app [data-ns-slot="chat"] { height: 460px; }
+/* The chat fills the drawer or column, with room for the settings below it. */
+#agent-app.ns-composed-app [data-ns-slot="chat"] { height: clamp(320px, calc(100dvh - 330px), 560px); }
+/* The agent list is a side panel in the runtime's own layout; here it sits
+   under the settings, so keep it short. */
+#agent-app [data-ns-slot="agents"] { margin-top: 10px; }
 #agent-app .ns-chat { background: var(--ns-bg); }
 #agent-app input[type="checkbox"],
 #agent-app input[type="radio"] { width: auto; }
@@ -57,3 +61,27 @@
 }
 .assistant-review button.assistant-decline { background: #1c2a42; border-color: #34496b; color: #e6edf5; }
 body > dialog:not(.assistant-review) { background: #0f1a2c; color: #e6edf5; border: 1px solid #34496b; border-radius: 10px; }
+
+/* The runtime draws some boxes on white. On this dark page they would hold
+   pale text on white, so give them the panel colours instead. */
+#agent-app .ns-anode,
+#agent-app .ns-tbox,
+#agent-app .ns-row,
+#agent-app .ns-widget,
+#agent-app .ns-linker,
+#agent-app .ns-mact,
+#agent-app .ns-w-choice {
+  background: var(--ns-panelbg);
+  color: var(--ns-fg);
+  border-color: var(--ns-border);
+}
+#agent-app .ns-row pre,
+.ns-modal-card pre { background: #0b1220; color: #c9d4e3; }
+#agent-app .ns-w-choice:hover:not(:disabled) { background: #1c2a42; }
+#agent-app .ns-w-choice:disabled:hover { background: var(--ns-panelbg); }
+#agent-app .ns-consent { background: #2b1d0a; border-color: #b45309; color: var(--ns-fg); }
+.ns-modal-card { background: #0f1a2c; color: #e6edf5; }
+
+/* Long setup text and provider links wrap inside the narrow column. */
+#agent-app .ns-settings-body { overflow-wrap: anywhere; }
+#agent-app a { color: #fdba74; }

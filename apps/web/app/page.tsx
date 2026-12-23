@@ -90,7 +90,12 @@ const STEPS = [
   },
 ];
 
-const FEATURES = [
+const FEATURES: { title: string; body: string; wide?: boolean }[] = [
+  {
+    title: 'AI Director',
+    body: 'Describe your trip in plain words, like “six days in the Dolomites, driving from Bolzano”, and the AI Director finds the places, picks how you travel, sets the style, camera and title card, and plays the preview. Everything it does stays editable. It runs in your browser with the AI provider you choose, and other agent websites can call it too.',
+    wide: true,
+  },
   {
     title: 'Eight ways to travel',
     body: 'Flight, car, motorbike, train, ferry, bike, walk or a straight line. A vehicle rides along the route, and car, motorbike, bike and walking legs follow real roads and paths.',
@@ -228,6 +233,7 @@ export default function LandingPage() {
               <li>Unlimited free exports</li>
               <li>16:9, 9:16 and 1:1</li>
               <li>GPX, KML and photo import</li>
+              <li>AI Director</li>
             </ul>
           </div>
           <div className={s.heroMedia}>
@@ -271,7 +277,7 @@ export default function LandingPage() {
           <p className={s.sub}>Built for travel creators, history channels and anyone with a route to show.</p>
           <ul className={s.features}>
             {FEATURES.map((f) => (
-              <li key={f.title} className={s.feature}>
+              <li key={f.title} className={f.wide ? `${s.feature} ${s.featureWide}` : s.feature}>
                 <h3 className={s.h3}>{f.title}</h3>
                 <p>{f.body}</p>
               </li>
