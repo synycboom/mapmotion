@@ -85,3 +85,13 @@ body > dialog:not(.assistant-review) { background: #0f1a2c; color: #e6edf5; bord
 /* Long setup text and provider links wrap inside the narrow column. */
 #agent-app .ns-settings-body { overflow-wrap: anywhere; }
 #agent-app a { color: #fdba74; }
+
+/* Keep the message box, Send and New chat on one row in the narrow column,
+   so the row never spills over the settings below it. */
+#agent-app .ns-inputbar { flex-wrap: nowrap; gap: 6px; padding: 8px; }
+#agent-app .ns-inputbar input { flex: 1 1 auto; min-width: 0; }
+#agent-app .ns-inputbar button { padding: 8px 12px; white-space: nowrap; flex: 0 0 auto; }
+#agent-app #ns-newchat { background: #1c2a42; border: 1px solid #34496b; font-weight: 500; }
+/* The section heading above already names the Director. */
+#agent-app .ns-header .ns-title { display: none; }
+#agent-app .ns-header { justify-content: flex-end; padding-bottom: 6px; }
