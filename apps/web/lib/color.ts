@@ -70,9 +70,12 @@ export function opaqueHex(input: string): string {
   return formatColor({ ...c, a: 1 });
 }
 
-/** Alpha in 0–1 (1 when the string has none or can't be read). */
+/**
+ * Alpha in 0–1 (1 when the string has none or can't be read), to the
+ * nearest percent: hex alpha has 255 steps, so 50% comes back as 0.502.
+ */
 export function alphaOf(input: string | undefined | null): number {
-  return parseColor(input)?.a ?? 1;
+  return Math.round((parseColor(input)?.a ?? 1) * 100) / 100;
 }
 
 /** The same colour at a new alpha. */

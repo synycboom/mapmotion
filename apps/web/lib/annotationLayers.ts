@@ -107,9 +107,21 @@ export function buildAnnotationGeometry(
 
     const [from, to] = a.coordinates;
     if (!from || !to) continue;
+    const closed = a.kind === 'path' && (a as { closed?: boolean }).closed === true && a.coordinates.length >= 3;
 
-    if (isFilled(a.kind)) {
-      const ring = a.kind === 'rect' ? rectRing(from, to, a.rotation ?? 0) : circleRing(from, to);
+    if (a.kind === 'path' && !closed) {
+      // An open pen stroke draws itself on, like a line.
+      lines.push(lineFeature(a, drawOn(a.coordinates, state.progress), state.opacity));
+      continue;
+    }
+
+    if (isFilled(a.kind, closed)) {
+      const ring =
+        a.kind === 'rect'
+          ? rectRing(from, to, a.rotation ?? 0)
+          : a.kind === 'path'
+            ? [...a.coordinates, a.coordinates[0]!]
+            : circleRing(from, to);
       // Filled shapes grow from their anchor rather than drawing on, so the
       // whole ring is present from the first frame and only opacity moves.
       fills.push({
@@ -124,7 +136,7 @@ export function buildAnnotationGeometry(
         },
         geometry: { type: 'Polygon', coordinates: [ring as number[][]] },
       });
-      lines.push(lineFeature(a, ring, 1));
+      lines.push(lineFeature(a, ring, state.opacity));
       continue;
     }
 
@@ -165,7 +177,7 @@ function lineFeature(
       // Multiplied in here rather than animated via feature-state: several
       // features share one annotation id (an arrow is a shaft plus two
       // barbs), and feature-state is keyed by feature id.
-      opacity: a.kind === 'arrow' || a.kind === 'line' ? opacity : a.opacity * opacity,
+      opacity: a.kind === 'arrow' || a.kind === 'line' || a.kind === 'path' ? opacity : a.opacity * opacity,
       width: shape.widthPx ?? 3,
       dashed: shape.dashed ? 1 : 0,
     },

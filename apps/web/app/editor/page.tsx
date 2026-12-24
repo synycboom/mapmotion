@@ -200,7 +200,9 @@ export default function Editor() {
   /** Index of the annotation currently collecting map clicks, or null. */
   const [placing, setPlacing] = useState<number | null>(null);
   /** The outline of a shape being drawn, in overlay pixels. */
-  const [draft, setDraft] = useState<{ from: [number, number]; to: [number, number] } | null>(null);
+  const [draft, setDraft] = useState<{ from: [number, number]; to: [number, number]; points?: [number, number][] } | null>(null);
+  /** Pen stroke in progress: overlay points to draw, client points to place. */
+  const penRef = useRef<{ overlay: [number, number][]; client: [number, number][] } | null>(null);
   const [selectedAnnotation, setSelectedAnnotation] = useState<number | null>(null);
   /** Lets the map's style.load handler reach the latest appearance. */
   const applyAppearanceRef = useRef<(() => void) | null>(null);
@@ -1020,6 +1022,12 @@ export default function Editor() {
     e.currentTarget.setPointerCapture(e.pointerId);
     pointerRef.current = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false };
     const target = annotations[placing];
+    if (target?.kind === 'path') {
+      const at = overlayPoint(e);
+      penRef.current = { overlay: [at], client: [[e.clientX, e.clientY]] };
+      setDraft({ from: at, to: at, points: [at] });
+      return;
+    }
     const needed = target ? (annotationSpec(target.kind)?.points ?? 1) : 1;
     if (needed === 2) {
       const at = overlayPoint(e);
@@ -1032,6 +1040,16 @@ export default function Editor() {
     const p = pointerRef.current;
     if (p && p.id === e.pointerId && Math.hypot(e.clientX - p.x, e.clientY - p.y) > DRAG_PX) p.moved = true;
     const at = overlayPoint(e);
+    const pen = penRef.current;
+    if (pen && p && p.id === e.pointerId) {
+      const last = pen.overlay[pen.overlay.length - 1]!;
+      if (Math.hypot(at[0] - last[0], at[1] - last[1]) >= 2) {
+        pen.overlay.push(at);
+        pen.client.push([e.clientX, e.clientY]);
+        setDraft({ from: pen.overlay[0]!, to: at, points: [...pen.overlay] });
+      }
+      return;
+    }
     setDraft((d) => (d ? { ...d, to: at } : d));
   };
   const onPlacePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -1040,6 +1058,31 @@ export default function Editor() {
     if (!p || p.id !== e.pointerId || placing === null) return;
     const target = annotations[placing];
     if (!target) return;
+    const pen = penRef.current;
+    penRef.current = null;
+    if (target.kind === 'path') {
+      if (!pen || pen.overlay.length < 3) {
+        setDraft(null);
+        return; // a click, not a stroke: keep waiting for one
+      }
+      // Smooth out hand jitter, then pin the stroke to the map.
+      const keep = simplifyIndices(pen.overlay, 1.5);
+      let pts = keep.map((k) => pen.client[k]!);
+      const first = pen.overlay[0]!;
+      const last = pen.overlay[pen.overlay.length - 1]!;
+      const span = Math.max(...pen.overlay.map((q) => Math.hypot(q[0] - first[0], q[1] - first[1])));
+      // Ending near where you started closes the shape, so it can be filled.
+      const closed = pts.length >= 4 && span > 30 && Math.hypot(last[0] - first[0], last[1] - first[1]) < Math.max(18, span * 0.15);
+      if (closed && pts.length > 4) pts = pts.slice(0, -1);
+      const coords = pts.map(([x, y]) => toLngLat(x, y)).filter((c): c is LngLat => !!c);
+      if (coords.length < 2) return;
+      setAnnotations(annotations.map((a, i) => (i === placing ? { ...target, coordinates: coords, closed } : a)));
+      setSelectedAnnotation(placing);
+      setPlacing(null);
+      setDraft(null);
+      setTimeout(() => seek(playheadRef.current), 60);
+      return;
+    }
     const needed = annotationSpec(target.kind)?.points ?? 1;
     const end = toLngLat(e.clientX, e.clientY);
     if (!end) return;
@@ -2297,7 +2340,7 @@ export default function Editor() {
             }}
           >
             {draft && annotations[placing] && (
-              <DraftShape kind={annotations[placing]!.kind} from={draft.from} to={draft.to} color={annotations[placing]!.color} />
+              <DraftShape kind={annotations[placing]!.kind} from={draft.from} to={draft.to} points={draft.points} color={annotations[placing]!.color} />
             )}
             <div
               style={{
@@ -2311,7 +2354,9 @@ export default function Editor() {
                 pointerEvents: 'none',
               }}
             >
-              {(annotationSpec(annotations[placing]?.kind ?? 'text')?.points ?? 1) === 2
+              {annotations[placing]?.kind === 'path'
+                ? 'Draw with the mouse or a finger · end where you started to fill it'
+                : (annotationSpec(annotations[placing]?.kind ?? 'text')?.points ?? 1) === 2
                 ? annotations[placing]?.coordinates.length === 1
                   ? 'Click where it ends'
                   : 'Drag to draw, or click the start and then the end'
@@ -2576,11 +2621,13 @@ function DraftShape({
   kind,
   from,
   to,
+  points,
   color,
 }: {
   kind: AnnotationKind;
   from: [number, number];
   to: [number, number];
+  points?: [number, number][];
   color: string;
 }) {
   const [x1, y1] = from;
@@ -2591,6 +2638,8 @@ function DraftShape({
     shape = <rect x={Math.min(x1, x2)} y={Math.min(y1, y2)} width={Math.abs(x2 - x1)} height={Math.abs(y2 - y1)} {...stroke} />;
   } else if (kind === 'circle') {
     shape = <circle cx={x1} cy={y1} r={Math.hypot(x2 - x1, y2 - y1)} {...stroke} />;
+  } else if (kind === 'path' && points) {
+    shape = <polyline points={points.map((q) => q.join(',')).join(' ')} {...stroke} strokeDasharray="none" strokeLinejoin="round" strokeLinecap="round" />;
   } else if (kind === 'line' || kind === 'arrow') {
     const a = Math.atan2(y2 - y1, x2 - x1);
     shape = (
@@ -2612,6 +2661,35 @@ function DraftShape({
       {shape}
     </svg>
   );
+}
+
+/** Douglas–Peucker on screen points: the indices worth keeping. */
+function simplifyIndices(pts: readonly [number, number][], tol: number): number[] {
+  if (pts.length <= 2) return pts.map((_, i) => i);
+  const keep = new Array<boolean>(pts.length).fill(false);
+  keep[0] = keep[pts.length - 1] = true;
+  const stack: Array<[number, number]> = [[0, pts.length - 1]];
+  while (stack.length) {
+    const [a, b] = stack.pop()!;
+    const [ax, ay] = pts[a]!;
+    const [bx, by] = pts[b]!;
+    const dx = bx - ax;
+    const dy = by - ay;
+    const L = Math.hypot(dx, dy);
+    let worst = -1;
+    let at = -1;
+    for (let i = a + 1; i < b; i++) {
+      const [px, py] = pts[i]!;
+      // A loop starts and ends at the same spot, so measure from that spot.
+      const d = L < 1e-6 ? Math.hypot(px - ax, py - ay) : Math.abs(dy * px - dx * py + bx * ay - by * ax) / L;
+      if (d > worst) [worst, at] = [d, i];
+    }
+    if (worst > tol && at > 0) {
+      keep[at] = true;
+      stack.push([a, at], [at, b]);
+    }
+  }
+  return keep.flatMap((k, i) => (k ? [i] : []));
 }
 
 /** File name for an export, such as mapmotion-2026-12-24.gif. */

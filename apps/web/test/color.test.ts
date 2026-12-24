@@ -19,7 +19,7 @@ describe('colours with opacity', () => {
   });
   it('splits and joins alpha', () => {
     expect(opaqueHex('#e8590c80')).toBe('#e8590c');
-    expect(alphaOf('#e8590c80')).toBeCloseTo(0.502, 2);
+    expect(alphaOf('#e8590c80')).toBe(0.5);
     expect(withAlpha('#e8590c', 0.25)).toBe('#e8590c40');
   });
   it('round-trips through HSV', () => {
