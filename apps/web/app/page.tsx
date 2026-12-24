@@ -31,23 +31,22 @@ export const metadata: Metadata = {
 const EDITOR = '/editor';
 
 /**
- * Demo videos, each a real MapMotion export of the matching template
- * (public/demos, made with scripts/render-demos.md). A slot without `src`
- * shows a placeholder, so a new demo can be listed before its video exists.
+ * Demo videos, each a real Mapmotion export of the matching template, kept
+ * in public/demos as small muted H.264 MP4s with a poster frame.
  */
 interface Demo {
   id: string;
   title: string;
   caption: string;
   aspect: '16x9' | '9x16' | '1x1';
-  src?: string;
-  poster?: string;
+  src: string;
+  poster: string;
 }
 
 const HERO_DEMO: Demo = {
   id: 'hero',
   title: 'World tour',
-  caption: 'Flights from London to Sydney, on a globe',
+  caption: 'Flights from London to Sydney via Dubai and Bangkok',
   aspect: '16x9',
   src: '/demos/hero.mp4',
   poster: '/demos/hero.jpg',
@@ -170,29 +169,17 @@ function DemoSlot({ demo, priority = false }: { demo: Demo; priority?: boolean }
   return (
     <figure className={s.demo} data-demo-slot={demo.id}>
       <div className={`${s.frame} ${ratio}`}>
-        {demo.src ? (
-          <video
-            className={s.video}
-            src={demo.src}
-            poster={demo.poster}
-            autoPlay
-            muted
-            loop
-            playsInline
-            preload={priority ? 'auto' : 'metadata'}
-            aria-label={`${demo.title}: ${demo.caption}`}
-          />
-        ) : (
-          <div className={s.placeholder} aria-label={`${demo.title} demo video`}>
-            <svg className={s.route} viewBox="0 0 160 90" aria-hidden="true">
-              <path d="M18 70 Q 50 10 82 44 T 142 22" />
-              <circle cx="18" cy="70" r="3.5" />
-              <circle cx="82" cy="44" r="3.5" />
-              <circle cx="142" cy="22" r="3.5" />
-            </svg>
-            <span className={s.play} aria-hidden="true" />
-          </div>
-        )}
+        <video
+          className={s.video}
+          src={demo.src}
+          poster={demo.poster}
+          autoPlay
+          muted
+          loop
+          playsInline
+          preload={priority ? 'auto' : 'metadata'}
+          aria-label={`${demo.title}: ${demo.caption}`}
+        />
       </div>
       <figcaption className={s.caption}>
         <strong>{demo.title}</strong>
