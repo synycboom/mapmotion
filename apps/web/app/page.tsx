@@ -31,24 +31,25 @@ export const metadata: Metadata = {
 const EDITOR = '/editor';
 
 /**
- * Demo video slots. Each one shows a placeholder until `src` is set; give it
- * a path under `public/` (e.g. `/demos/road-trip.mp4`) and an optional
- * `poster`, and the slot becomes a muted, looping video.
+ * Demo videos, each a real Mapmotion export of the matching template, kept
+ * in public/demos as small muted H.264 MP4s with a poster frame.
  */
 interface Demo {
   id: string;
   title: string;
   caption: string;
   aspect: '16x9' | '9x16' | '1x1';
-  src?: string;
-  poster?: string;
+  src: string;
+  poster: string;
 }
 
 const HERO_DEMO: Demo = {
   id: 'hero',
   title: 'World tour',
-  caption: 'Flights between five cities, globe view',
+  caption: 'Flights from London to Sydney via Dubai and Bangkok',
   aspect: '16x9',
+  src: '/demos/hero.mp4',
+  poster: '/demos/hero.jpg',
 };
 
 const DEMOS: Demo[] = [
@@ -57,18 +58,24 @@ const DEMOS: Demo[] = [
     title: 'Road trip',
     caption: 'A car follows real roads from stop to stop',
     aspect: '16x9',
+    src: '/demos/road-trip.mp4',
+    poster: '/demos/road-trip.jpg',
   },
   {
     id: 'vertical-short',
     title: 'Vertical short',
     caption: '9:16 for TikTok, Reels and Shorts',
     aspect: '9x16',
+    src: '/demos/vertical-short.mp4',
+    poster: '/demos/vertical-short.jpg',
   },
   {
     id: 'rail',
     title: 'Europe by rail',
-    caption: 'Train legs, title card and soundtrack',
+    caption: 'Train legs between five capitals, with a title card',
     aspect: '16x9',
+    src: '/demos/rail.mp4',
+    poster: '/demos/rail.jpg',
   },
 ];
 
@@ -162,29 +169,17 @@ function DemoSlot({ demo, priority = false }: { demo: Demo; priority?: boolean }
   return (
     <figure className={s.demo} data-demo-slot={demo.id}>
       <div className={`${s.frame} ${ratio}`}>
-        {demo.src ? (
-          <video
-            className={s.video}
-            src={demo.src}
-            poster={demo.poster}
-            autoPlay
-            muted
-            loop
-            playsInline
-            preload={priority ? 'auto' : 'metadata'}
-            aria-label={`${demo.title}: ${demo.caption}`}
-          />
-        ) : (
-          <div className={s.placeholder} aria-label={`${demo.title} demo video`}>
-            <svg className={s.route} viewBox="0 0 160 90" aria-hidden="true">
-              <path d="M18 70 Q 50 10 82 44 T 142 22" />
-              <circle cx="18" cy="70" r="3.5" />
-              <circle cx="82" cy="44" r="3.5" />
-              <circle cx="142" cy="22" r="3.5" />
-            </svg>
-            <span className={s.play} aria-hidden="true" />
-          </div>
-        )}
+        <video
+          className={s.video}
+          src={demo.src}
+          poster={demo.poster}
+          autoPlay
+          muted
+          loop
+          playsInline
+          preload={priority ? 'auto' : 'metadata'}
+          aria-label={`${demo.title}: ${demo.caption}`}
+        />
       </div>
       <figcaption className={s.caption}>
         <strong>{demo.title}</strong>

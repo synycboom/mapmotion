@@ -15,9 +15,10 @@ import { setTimeout as sleep } from 'node:timers/promises';
 const APP_PORT = 3270;
 const BASE = `http://localhost:${APP_PORT}`;
 const exe = [
+  process.env.CHROME_PATH,
   '/opt/pw-browsers/chromium/chrome-linux/chrome',
   '/opt/pw-browsers/chromium-1194/chrome-linux/chrome',
-].find((p) => existsSync(p));
+].find((p) => p && existsSync(p));
 
 const checks = {};
 const pass = (k) => { checks[k] = true; console.log(`  ✓ ${k}`); };
@@ -58,6 +59,16 @@ console.log('\n[landing] HTTP');
   }
   const slots = html.match(/data-demo-slot="/g)?.length ?? 0;
   expect(slots >= 4, `demo video slots are present (${slots})`);
+  const videos = [...html.matchAll(/<video[^>]*src="([^"]+)"[^>]*poster="([^"]+)"/g)];
+  expect(videos.length === slots, `every demo slot has a real video (${videos.length}/${slots})`);
+  for (const [, src, poster] of videos) {
+    const v = await fetch(`${BASE}${src}`);
+    const bytes = (await v.arrayBuffer()).byteLength;
+    expect(v.ok && /video\/mp4/.test(v.headers.get('content-type') ?? '') && bytes < 1_200_000, `${src} is served as MP4 under 1.2 MB (${Math.round(bytes / 1024)} KB)`);
+    const pr = await fetch(`${BASE}${poster}`);
+    expect(pr.ok && /image\//.test(pr.headers.get('content-type') ?? ''), `${poster} poster is served`);
+  }
+  expect(!/class="[^"]*placeholder/.test(html), 'no placeholder play buttons');
   expect(!/maplibre/i.test(html), 'landing does not load MapLibre');
 }
 
@@ -111,7 +122,24 @@ if (!exe) {
     );
     expect(overflow <= 0, `no sideways scroll (${overflow}px)`);
     expect(await page.locator('[data-testid="cta-hero"]').isVisible(), 'hero button visible');
+    // Every demo actually plays: scroll each into view (the grid's videos
+    // only fetch their metadata until then) and watch the clock move.
+    const plays = [];
+    for (const slot of await page.locator('[data-demo-slot] video').all()) {
+      await slot.scrollIntoViewIfNeeded();
+      await page.waitForTimeout(1200);
+      plays.push(
+        await slot.evaluate(async (v) => {
+          const t0 = v.currentTime;
+          await new Promise((r) => setTimeout(r, 800));
+          return { id: v.closest('[data-demo-slot]').dataset.demoSlot, moved: v.currentTime > t0, w: v.videoWidth, h: v.videoHeight, paused: v.paused };
+        }),
+      );
+    }
+    for (const p of plays) expect(p.moved && !p.paused && p.w > 0, `${p.id} video plays (${p.w}x${p.h})`);
     expect(errors.length === 0, 'no page errors', errors.join('; '));
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.screenshot({ path: `/tmp/landing-${name}.png`, fullPage: true });
     await ctx.close();
   }
 
