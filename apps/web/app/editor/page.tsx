@@ -35,7 +35,7 @@ import {
   type TripPlanInput,
 } from '@mapmotion/engine';
 import { FrameApplier, forgetBasemap, setBasemapHidden } from '../../lib/applyFrame';
-import { exportVideo, type ExportFormat, type ExportResult } from '../../lib/exporter';
+import { bitrateFor, exportVideo, type ExportFormat, type ExportResult } from '../../lib/exporter';
 import { STYLES, getStyle, customStyle, type StyleDef } from '../../lib/styles';
 import {
   DEFAULT_APPEARANCE,
@@ -46,6 +46,7 @@ import {
   scaledDims,
   type CameraSettings,
   type FormatId,
+  type Quality,
   type MapAppearance,
 } from '../../lib/urlState';
 import { CameraPanel } from '../../components/CameraPanel';
@@ -153,6 +154,10 @@ export default function Editor() {
   const [subtitle, setSubtitle] = useState('');
   const [routeColor, setRouteColor] = useState(DEFAULT_ROUTE_COLOR);
   const [backdrop, setBackdrop] = useState<Backdrop>('map');
+  /** Output size, frame rate and bitrate (the CapCut presets set all three). */
+  const [quality, setQuality] = useState<Quality>('720');
+  const [fps, setFps] = useState<30 | 60>(30);
+  const [bitrate, setBitrate] = useState<'standard' | 'high'>('standard');
   /** Corner map: which corner, or null for the full frame. */
   const [pip, setPip] = useState<Corner | null>(null);
   // A corner map always sits on a key colour; green unless blue is chosen.
@@ -233,7 +238,11 @@ export default function Editor() {
   const directorDocked = !compact;
   const previewRef = useRef<HTMLDivElement>(null);
   // The output frame, the corner box when there is one, and the map's size.
+  // The layout is always worked out at the 720p size; 1080p renders the
+  // same picture at 1.5x the pixels, so a 1080p video looks like the 720p
+  // one, only sharper, instead of showing more map with thinner lines.
   const frameDims = scaledDims(format, res);
+  const outScale = scaledDims(format, 1, quality).width / scaledDims(format, 1).width;
   const inset = pip ? cornerInset(frameDims.width, frameDims.height, pip) : null;
   const mapDims = inset ? { width: inset.w, height: inset.h } : frameDims;
   const frameDimsRef = useRef(frameDims);
@@ -283,7 +292,7 @@ export default function Editor() {
     if (stops.length < 2) return null;
     const out = mapDims;
     const compiled = compileTrip('Trip', stops, {
-      format: { width: out.width, height: out.height, fps: 30 },
+      format: { width: out.width, height: out.height, fps },
       zoomPreset: camera.zoomPreset,
       stopZooms: camera.stopZooms,
       arc: camera.arc,
@@ -332,6 +341,8 @@ export default function Editor() {
     titleColor,
     titleScrim,
     pip,
+    quality,
+    fps,
   ]);
 
   /**
@@ -443,6 +454,9 @@ export default function Editor() {
     if (bgParam === 'green' || bgParam === 'blue') setBackdrop(bgParam);
     const pipParam = params.get('pip');
     if (isCorner(pipParam)) setPip(pipParam);
+    if (params.get('q') === '1080') setQuality('1080');
+    if (params.get('fps') === '60') setFps(60);
+    if (params.get('br') === 'high') setBitrate('high');
     if (extras.titleColor) setTitleColor(extras.titleColor);
     if (extras.titleScrim) setTitleScrim(extras.titleScrim);
     if (extras.pin) setPin(extras.pin);
@@ -475,7 +489,7 @@ export default function Editor() {
     });
 
     const bootProject = compileTrip('Trip', initial.stops, {
-      format: { ...scaledDims(initial.format, initial.res), fps: 30 },
+      format: { ...scaledDims(initial.format, initial.res), fps: params.get('fps') === '60' ? 60 : 30 },
       zoomPreset: initial.camera.zoomPreset,
       stopZooms: initial.camera.stopZooms,
       arc: initial.camera.arc,
@@ -759,6 +773,9 @@ export default function Editor() {
     if (x) qs.set('x', x);
     if (backdrop !== 'map') qs.set('bg', backdrop);
     if (pip) qs.set('pip', pip);
+    if (quality !== '720') qs.set('q', quality);
+    if (fps !== 30) qs.set('fps', String(fps));
+    if (bitrate !== 'standard') qs.set('br', bitrate);
     // Carry through params the editor doesn't own, so a dev/test link keeps
     // working after the first state sync.
     const incoming = new URLSearchParams(window.location.search);
@@ -768,7 +785,7 @@ export default function Editor() {
     }
     window.history.replaceState(null, '', `?${qs}`);
     setCopied(false);
-  }, [stops, legModes, appearance, camera, format, styleId, speed, res, booted, backdrop, pip, routeColor, titleColor, titleScrim, pin, title, subtitle, outro, regions, annotations]);
+  }, [stops, legModes, appearance, camera, format, styleId, speed, res, booted, backdrop, pip, quality, fps, bitrate, routeColor, titleColor, titleScrim, pin, title, subtitle, outro, regions, annotations]);
 
 
   const runAutotest = async (map: maplibregl.Map) => {
@@ -1196,10 +1213,19 @@ export default function Editor() {
       stops: stops.length,
       style: styleRef.current.id,
     });
+    let restorePixelRatio: number | null = null;
     try {
       const s = styleRef.current;
       const keyColour = keyName === 'map' ? undefined : CHROMA[keyName];
+      // 1080p: draw the map at 1.5x its pixels for the length of the export.
+      const cssW = map.getContainer().clientWidth || proj.format.width;
+      if (outScale !== 1) {
+        restorePixelRatio = map.getPixelRatio();
+        map.setPixelRatio((proj.format.width * outScale) / cssW);
+        applier.apply(sceneAt(proj, playheadRef.current));
+      }
       const res = await exportVideo(map, applier, proj, {
+        scale: outScale,
         format: exportFormat,
         watermark: 'MAPMOTION',
         // On a green screen the basemap isn't in the video, so its credit
@@ -1210,6 +1236,7 @@ export default function Editor() {
             : undefined
           : s.attribution,
         chroma: keyColour,
+        bitrate,
         frame: inset ? { width: frameDims.width, height: frameDims.height, inset } : undefined,
         settleCapMs: s.settleCapMs,
         audio,
@@ -1250,6 +1277,7 @@ export default function Editor() {
         reason: String(e).slice(0, 120),
       });
     } finally {
+      if (restorePixelRatio !== null) map.setPixelRatio(restorePixelRatio);
       exportingRef.current = false;
       setExporting(false);
       seek(playheadRef.current);
@@ -1446,6 +1474,9 @@ export default function Editor() {
       titleScrim,
       backdrop,
       pip,
+      quality,
+      fps,
+      bitrate,
       regions,
       annotations: annotations as unknown as AnnotationExtra[],
     });
@@ -1473,6 +1504,9 @@ export default function Editor() {
     setRouteColor(p.routeColor ?? DEFAULT_ROUTE_COLOR);
     setBackdrop(p.backdrop ?? 'map');
     setPip(p.pip ?? null);
+    setQuality(p.quality ?? '720');
+    setFps(p.fps ?? 30);
+    setBitrate(p.bitrate ?? 'standard');
     setTitleColor(p.titleColor ?? DEFAULT_TITLE_COLOR);
     setTitleScrim(p.titleScrim ?? DEFAULT_TITLE_SCRIM);
     setRegions(p.regions ? p.regions.map((r) => ({ ...r, selection: [...r.selection] })) : []);
@@ -1516,7 +1550,7 @@ export default function Editor() {
       return next;
     });
 
-  const dims = scaledDims(format, res);
+  const dims = scaledDims(format, res, quality);
   const dur = project?.format.durationMs ?? 1;
 
   const segments = project ? tripSegments(project) : { dwells: [], legs: [] };
@@ -2370,9 +2404,79 @@ export default function Editor() {
               ))}
             </div>
             <p style={{ fontSize: 11, opacity: 0.45, margin: '5px 0 0' }}>
-              {FORMATS[format].label} · {dims.width}×{dims.height}
+              {FORMATS[format].label} · {dims.width}×{dims.height} · {fps} fps
               {res !== 1 && ` · draft ${Math.round(res * 100)}%`}
             </p>
+            <div style={{ marginTop: 10 }}>
+              <div style={{ fontSize: 11, opacity: 0.55, marginBottom: 5 }}>CapCut presets · 1080p, high bitrate MP4</div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 5 }}>
+                {(
+                  [
+                    ['9x16', 30],
+                    ['9x16', 60],
+                    ['16x9', 30],
+                    ['16x9', 60],
+                  ] as const
+                ).map(([f, r]) => {
+                  const on = format === f && quality === '1080' && fps === r && bitrate === 'high' && exportFormat === 'video';
+                  return (
+                    <button
+                      key={`${f}-${r}`}
+                      data-testid={`preset-${f}-${r}`}
+                      aria-pressed={on}
+                      disabled={exporting}
+                      onClick={() => {
+                        setFormat(f);
+                        setQuality('1080');
+                        setFps(r);
+                        setBitrate('high');
+                        setExportFormat('video');
+                        setRes(1);
+                      }}
+                      style={{ ...btn, flex: 1, padding: '6px 4px', fontSize: 11, background: on ? '#e8590c' : '#1c2a42', borderColor: on ? '#e8590c' : '#34496b' }}
+                    >
+                      {f === '9x16' ? '9:16 · 1080×1920' : '16:9 · 1920×1080'} · {r} fps
+                    </button>
+                  );
+                })}
+              </div>
+              <div style={{ display: 'flex', gap: 5, marginTop: 8, alignItems: 'center', fontSize: 11 }}>
+                <span style={{ opacity: 0.55, width: 62 }}>Size</span>
+                {(['720', '1080'] as const).map((q) => (
+                  <button key={q} data-testid={`quality-${q}`} aria-pressed={quality === q} disabled={exporting} onClick={() => setQuality(q)} style={{ ...btn, flex: 1, padding: '6px 4px', fontSize: 11, background: quality === q ? '#e8590c' : '#1c2a42', borderColor: quality === q ? '#e8590c' : '#34496b' }}>
+                    {q}p
+                  </button>
+                ))}
+              </div>
+              <div style={{ display: 'flex', gap: 5, marginTop: 5, alignItems: 'center', fontSize: 11 }}>
+                <span style={{ opacity: 0.55, width: 62 }}>Frame rate</span>
+                {([30, 60] as const).map((r) => (
+                  <button key={r} data-testid={`fps-${r}`} aria-pressed={fps === r} disabled={exporting} onClick={() => setFps(r)} style={{ ...btn, flex: 1, padding: '6px 4px', fontSize: 11, background: fps === r ? '#e8590c' : '#1c2a42', borderColor: fps === r ? '#e8590c' : '#34496b' }}>
+                    {r} fps
+                  </button>
+                ))}
+              </div>
+              <div style={{ display: 'flex', gap: 5, marginTop: 5, alignItems: 'center', fontSize: 11 }}>
+                <span style={{ opacity: 0.55, width: 62 }}>Bitrate</span>
+                {(
+                  [
+                    ['standard', 'Standard'],
+                    ['high', 'High, for editing'],
+                  ] as const
+                ).map(([b, label]) => (
+                  <button key={b} data-testid={`bitrate-${b}`} aria-pressed={bitrate === b} disabled={exporting} onClick={() => setBitrate(b)} style={{ ...btn, flex: 1, padding: '6px 4px', fontSize: 11, background: bitrate === b ? '#e8590c' : '#1c2a42', borderColor: bitrate === b ? '#e8590c' : '#34496b' }}>
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <p data-testid="export-estimate" style={{ fontSize: 10, opacity: 0.5, margin: '6px 0 0', lineHeight: 1.45 }}>
+                MP4 about {Math.round((bitrateFor(dims.width, dims.height, fps, bitrate) * (dur / 1000)) / 8 / 1e5) / 10} MB
+                {quality === '1080' || fps === 60
+                  ? ` · renders about ${Math.max(1, Math.round(((dims.width * dims.height) / (1280 * 720)) * (fps / 30)))}× slower than 720p at 30 fps`
+                  : ''}
+                {exportFormat === 'gif' ? ' · GIF stays at 12 fps' : ''}
+              </p>
+            </div>
           </div>
 
           <div style={{ marginTop: 16 }}>

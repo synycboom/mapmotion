@@ -131,13 +131,22 @@ export interface UrlState {
   res: number;
 }
 
-/** Even dimensions — H.264 requires them, and odd sizes break some encoders. */
+/** Output size: 720p (the default) or 1080p, the size CapCut edits in. */
+export type Quality = '720' | '1080';
+
+/**
+ * Even dimensions — H.264 requires them, and odd sizes break some encoders.
+ * 1080p takes 16:9 to 1920x1080 and 9:16 to 1080x1920; the square is
+ * already 1080.
+ */
 export function scaledDims(
   format: FormatId,
   res: number,
+  quality: Quality = '720',
 ): { width: number; height: number } {
   const f = FORMATS[format];
-  const even = (n: number) => Math.max(2, Math.round((n * res) / 2) * 2);
+  const up = quality === '1080' ? 1080 / Math.min(f.width, f.height) : 1;
+  const even = (n: number) => Math.max(2, Math.round((n * res * up) / 2) * 2);
   return { width: even(f.width), height: even(f.height) };
 }
 
