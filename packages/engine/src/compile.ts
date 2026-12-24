@@ -120,6 +120,9 @@ export interface TripOptions {
   subtitle?: string | null;
   /** Repeat the title as an end card. */
   outro?: boolean;
+  /** Title text colour and the band behind it (`#rrggbbaa` allowed). */
+  titleColor?: string;
+  titleScrim?: string;
   /**
    * Highlighted country sets. Each entry is a list of alpha-3 codes and/or
    * REGION_GROUPS ids; groups are expanded and duplicates dropped.
@@ -366,7 +369,11 @@ export function compileTrip(
     subtitle: opts.subtitle,
     durationMs: format.durationMs,
     outro: opts.outro ?? false,
-  });
+  }).map((c) => ({
+    ...c,
+    ...(opts.titleColor ? { color: opts.titleColor } : {}),
+    ...(opts.titleScrim ? { scrimColor: opts.titleScrim } : {}),
+  }));
 
   return { version: 1, name, format, camera, routes, markers, regions, titles };
 }

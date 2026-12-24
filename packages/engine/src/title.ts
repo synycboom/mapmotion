@@ -15,6 +15,10 @@ export interface TitleCard {
   /** Fade in/out duration, ms. Clamped so it can never exceed half the card. */
   fadeMs?: number;
   position?: 'center' | 'lower';
+  /** Text colour, `#rrggbb` or `#rrggbbaa`. Default white. */
+  color?: string;
+  /** Colour of the soft band behind the text. Default a dark navy at 55%. */
+  scrimColor?: string;
 }
 
 export interface TitleState {

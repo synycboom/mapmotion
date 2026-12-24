@@ -1,4 +1,8 @@
 import type { TitleState } from '@mapmotion/engine';
+import { parseColor, type Rgba } from './color';
+
+const DEFAULT_SCRIM: Rgba = { r: 6, g: 12, b: 22, a: 0.55 };
+const rgba = (c: Rgba, a: number) => `rgba(${c.r},${c.g},${c.b},${Math.max(0, Math.min(1, a))})`;
 
 /**
  * Draws title cards onto a 2D canvas.
@@ -27,6 +31,9 @@ export function drawTitles(
     const subSize = Math.round(width * 0.024);
     const centerY = card.position === 'lower' ? height * 0.78 : height * 0.44;
 
+    const text = parseColor(card.color) ?? { r: 255, g: 255, b: 255, a: 1 };
+    const scrim = parseColor(card.scrimColor) ?? DEFAULT_SCRIM;
+
     ctx.save();
     ctx.globalAlpha = opacity;
     ctx.textAlign = 'center';
@@ -47,9 +54,9 @@ export function drawTitles(
       0,
       y - lineHeight / 2 + blockHeight + scrimPad,
     );
-    grad.addColorStop(0, 'rgba(6,12,22,0)');
-    grad.addColorStop(0.5, `rgba(6,12,22,${0.55 * opacity})`);
-    grad.addColorStop(1, 'rgba(6,12,22,0)');
+    grad.addColorStop(0, rgba(scrim, 0));
+    grad.addColorStop(0.5, rgba(scrim, scrim.a * opacity));
+    grad.addColorStop(1, rgba(scrim, 0));
     ctx.fillStyle = grad;
     ctx.fillRect(
       0,
@@ -60,9 +67,11 @@ export function drawTitles(
 
     ctx.font = `700 ${titleSize}px system-ui, -apple-system, "Segoe UI", sans-serif`;
     ctx.lineJoin = 'round';
-    ctx.strokeStyle = `rgba(6,12,22,${0.75 * opacity})`;
+    // The outline takes the band's hue so a light band gets a light edge,
+    // and fades with the text so see-through text has no solid rim.
+    ctx.strokeStyle = rgba(scrim, 0.75 * opacity * text.a);
     ctx.lineWidth = Math.max(2, titleSize * 0.09);
-    ctx.fillStyle = '#ffffff';
+    ctx.fillStyle = rgba(text, text.a);
     for (const line of lines) {
       ctx.strokeText(line, width / 2, y);
       ctx.fillText(line, width / 2, y);
@@ -73,7 +82,7 @@ export function drawTitles(
       y += subSize * 0.5;
       ctx.font = `500 ${subSize}px system-ui, -apple-system, "Segoe UI", sans-serif`;
       ctx.lineWidth = Math.max(1.5, subSize * 0.09);
-      ctx.fillStyle = 'rgba(255,255,255,0.88)';
+      ctx.fillStyle = rgba(text, 0.88 * text.a);
       ctx.strokeText(card.subtitle, width / 2, y);
       ctx.fillText(card.subtitle, width / 2, y);
     }

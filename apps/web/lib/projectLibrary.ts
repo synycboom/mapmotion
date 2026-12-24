@@ -1,5 +1,6 @@
 'use client';
 
+import type { AnnotationExtra, RegionExtra } from './extras';
 import type { LegMode, LngLat, TripStop } from '@mapmotion/engine';
 import type { PinAppearance } from '@mapmotion/engine';
 import type { CameraSettings, FormatId, MapAppearance } from './urlState';
@@ -41,6 +42,12 @@ export interface SavedProject {
   title: string;
   subtitle: string;
   outro: boolean;
+  /** Added with the colour picker; older saves have none. */
+  routeColor?: string;
+  titleColor?: string;
+  titleScrim?: string;
+  regions?: RegionExtra[];
+  annotations?: AnnotationExtra[];
 }
 
 export type NewProject = Omit<SavedProject, 'id' | 'updatedAt'>;

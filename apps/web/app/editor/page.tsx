@@ -69,6 +69,14 @@ import {
   type LabelCategory,
 } from '../../lib/mapAppearance';
 import { saveProject, type SavedProject } from '../../lib/projectLibrary';
+import { ColorPicker } from '../../components/ColorPicker';
+import { opaqueHex } from '../../lib/color';
+import { decodeExtras, encodeExtras, type AnnotationExtra } from '../../lib/extras';
+
+/** The route colour every trip starts with. */
+const DEFAULT_ROUTE_COLOR = '#e8590c';
+const DEFAULT_TITLE_COLOR = '#ffffff';
+const DEFAULT_TITLE_SCRIM = '#060c168c';
 import { Timeline } from '../../components/Timeline';
 import { useNarrow, usePreviewFit } from '../../lib/responsive';
 
@@ -136,6 +144,9 @@ export default function Editor() {
   const [trackGeometries, setTrackGeometries] = useState<(LngLat[] | null)[]>([]);
   const [title, setTitle] = useState('');
   const [subtitle, setSubtitle] = useState('');
+  const [routeColor, setRouteColor] = useState(DEFAULT_ROUTE_COLOR);
+  const [titleColor, setTitleColor] = useState(DEFAULT_TITLE_COLOR);
+  const [titleScrim, setTitleScrim] = useState(DEFAULT_TITLE_SCRIM);
   const [outro, setOutro] = useState(false);
   const [mode, setMode] = useState<'quick' | 'studio'>('quick');
   const [legDurations, setLegDurations] = useState<(number | null)[]>([]);
@@ -266,6 +277,9 @@ export default function Editor() {
       title,
       subtitle,
       outro,
+      routeColor,
+      titleColor: titleColor === DEFAULT_TITLE_COLOR ? undefined : titleColor,
+      titleScrim: titleScrim === DEFAULT_TITLE_SCRIM ? undefined : titleScrim,
       regions,
     });
     // Annotations are attached after compiling rather than passed in: they
@@ -290,7 +304,9 @@ export default function Editor() {
         imageUrl: a.imageUrl,
         sizePx: a.sizePx,
         widthPx: a.widthPx,
-        fillColor: a.color,
+        // The fill takes the hue only; its own slider sets how see-through
+        // it is, so a translucent outline doesn't also thin the fill.
+        fillColor: opaqueHex(a.color),
         fillOpacity: a.fillOpacity,
         dashed: a.dashed,
       })) as Annotation[];
@@ -315,6 +331,9 @@ export default function Editor() {
     pinOverrides,
     regions,
     annotations,
+    routeColor,
+    titleColor,
+    titleScrim,
   ]);
 
   /**
@@ -375,6 +394,17 @@ export default function Editor() {
     setFormat(initial.format);
     setSpeed(initial.speed);
     setRes(initial.res);
+    // Colours, pins, titles, regions and notes ride in `x=`.
+    const extras = decodeExtras(params.get('x'), { pin: DEFAULT_PIN });
+    if (extras.routeColor) setRouteColor(extras.routeColor);
+    if (extras.titleColor) setTitleColor(extras.titleColor);
+    if (extras.titleScrim) setTitleScrim(extras.titleScrim);
+    if (extras.pin) setPin(extras.pin);
+    if (extras.title) setTitle(extras.title);
+    if (extras.subtitle) setSubtitle(extras.subtitle);
+    if (extras.outro) setOutro(true);
+    if (extras.regions) setRegions(extras.regions);
+    if (extras.annotations) setAnnotations(extras.annotations as unknown as AnnotationSetting[]);
 
     const styleUrlParam = params.get('styleUrl');
     const initialStyle = styleUrlParam
@@ -641,6 +671,21 @@ export default function Editor() {
     const qs = new URLSearchParams(
       encodeState({ stops, legModes, appearance, camera, format, styleId, speed, res }),
     );
+    const x = encodeExtras(
+      {
+        routeColor,
+        titleColor: titleColor === DEFAULT_TITLE_COLOR ? undefined : titleColor,
+        titleScrim: titleScrim === DEFAULT_TITLE_SCRIM ? undefined : titleScrim,
+        pin,
+        title,
+        subtitle,
+        outro,
+        regions,
+        annotations: annotations as unknown as AnnotationExtra[],
+      },
+      { pin: DEFAULT_PIN, routeColor: DEFAULT_ROUTE_COLOR },
+    );
+    if (x) qs.set('x', x);
     // Carry through params the editor doesn't own, so a dev/test link keeps
     // working after the first state sync.
     const incoming = new URLSearchParams(window.location.search);
@@ -650,7 +695,7 @@ export default function Editor() {
     }
     window.history.replaceState(null, '', `?${qs}`);
     setCopied(false);
-  }, [stops, legModes, appearance, camera, format, styleId, speed, res, booted]);
+  }, [stops, legModes, appearance, camera, format, styleId, speed, res, booted, routeColor, titleColor, titleScrim, pin, title, subtitle, outro, regions, annotations]);
 
 
   const runAutotest = async (map: maplibregl.Map) => {
@@ -1246,6 +1291,11 @@ export default function Editor() {
       title,
       subtitle,
       outro,
+      routeColor,
+      titleColor,
+      titleScrim,
+      regions,
+      annotations: annotations as unknown as AnnotationExtra[],
     });
     setSavedAs(rec ? name : null);
     setError(rec ? null : 'Could not save — browser storage is unavailable or full.');
@@ -1268,6 +1318,11 @@ export default function Editor() {
     setTitle(p.title ?? '');
     setSubtitle(p.subtitle ?? '');
     setOutro(!!p.outro);
+    setRouteColor(p.routeColor ?? DEFAULT_ROUTE_COLOR);
+    setTitleColor(p.titleColor ?? DEFAULT_TITLE_COLOR);
+    setTitleScrim(p.titleScrim ?? DEFAULT_TITLE_SCRIM);
+    setRegions(p.regions ? p.regions.map((r) => ({ ...r, selection: [...r.selection] })) : []);
+    setAnnotations(p.annotations ? (p.annotations as unknown as AnnotationSetting[]).map((x) => ({ ...x, coordinates: x.coordinates.map((c) => [...c] as LngLat) })) : []);
     setSavedAs(p.name);
     playheadRef.current = 0;
     setPlayheadMs(0);
@@ -1764,6 +1819,20 @@ export default function Editor() {
       hint: 'Markers, basemap and labels',
       content: (
         <>
+          <div style={{ marginBottom: 14 }}>
+            <Label>Route</Label>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12 }}>
+              <ColorPicker
+                testId="route-color"
+                label="Route colour"
+                value={routeColor}
+                disabled={exporting}
+                onChange={setRouteColor}
+                showValue
+              />
+              <span style={{ opacity: 0.55, fontSize: 11 }}>Line and vehicle colour</span>
+            </div>
+          </div>
           <div>
             <Label>Marker style</Label>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
@@ -1788,13 +1857,12 @@ export default function Editor() {
               ))}
             </div>
             <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 8 }}>
-              <input
-                data-testid="pin-color"
-                type="color"
+              <ColorPicker
+                testId="pin-color"
+                label="Pin colour"
                 value={pin.color}
                 disabled={exporting}
-                onChange={(e) => setPin({ ...pin, color: e.target.value })}
-                style={{ width: 30, height: 26, padding: 0, border: '1px solid #34496b', borderRadius: 4, background: 'transparent' }}
+                onChange={(color) => setPin((p) => ({ ...p, color }))}
               />
               {pin.style === 'emoji' && (
                 <input
@@ -1975,6 +2043,28 @@ export default function Editor() {
             />
             Repeat as an end card
           </label>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 14, marginTop: 10, fontSize: 11, opacity: title ? 1 : 0.4 }}>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              <ColorPicker
+                testId="title-color"
+                label="Title text colour"
+                value={titleColor}
+                disabled={exporting || !title}
+                onChange={setTitleColor}
+              />
+              Text
+            </span>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              <ColorPicker
+                testId="title-scrim"
+                label="Title band colour"
+                value={titleScrim}
+                disabled={exporting || !title}
+                onChange={setTitleScrim}
+              />
+              Band behind the text
+            </span>
+          </div>
         </div>
       ),
     },
