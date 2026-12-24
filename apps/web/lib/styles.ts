@@ -89,11 +89,12 @@ export function getStyle(id: string | null | undefined): StyleDef {
  * Lets us point the editor at a local stand-in server when the real tile
  * host is unreachable.
  */
-export function customStyle(url: string): StyleDef {
+export function customStyle(url: string, attribution?: string | null): StyleDef {
   return {
     id: 'custom',
     label: 'Custom URL',
-    attribution: 'Custom style',
+    // `?styleAttribution=` credits the custom style's data in the video.
+    attribution: attribution?.trim().slice(0, 80) || 'Custom style',
     settleCapMs: 3000,
     markerFont: 'Noto Sans Regular',
     markerTextColor: '#1a1a2e',
