@@ -66,6 +66,16 @@ export interface ExportOptions {
    * frame.
    */
   frame?: { width: number; height: number; inset: Inset };
+  /**
+   * 'high' for footage that will be edited again (CapCut re-encodes on
+   * export, so it should start from more detail than a final upload).
+   */
+  bitrate?: 'standard' | 'high';
+  /**
+   * Output pixels per layout pixel: 1.5 turns a 720p layout into a 1080p
+   * video. The caller sets the map's pixel ratio to match.
+   */
+  scale?: number;
   /** Per-frame settle budget; remote-tile styles need more than local GeoJSON. */
   settleCapMs?: number;
   onProgress?: (done: number, total: number) => void;
@@ -101,8 +111,10 @@ export async function exportVideo(
 
   const { fps, durationMs } = project.format;
   // The output frame: the map's own size, or the whole frame around a corner map.
-  const width = opts.frame?.width ?? project.format.width;
-  const height = opts.frame?.height ?? project.format.height;
+  const k = opts.scale ?? 1;
+  const width = even((opts.frame?.width ?? project.format.width) * k);
+  const height = even((opts.frame?.height ?? project.format.height) * k);
+  if (opts.frame && k !== 1) opts = { ...opts, frame: scaleFrame(opts.frame, k) };
   const totalFrames = Math.max(1, Math.round((durationMs / 1000) * fps));
 
   const choice = await pickCodec(width, height, fps);
@@ -165,7 +177,7 @@ export async function exportVideo(
     width,
     height,
     framerate: fps,
-    bitrate: bitrateFor(width, height, fps),
+    bitrate: bitrateFor(width, height, fps, opts.bitrate),
     latencyMode: 'quality',
   });
 
@@ -394,10 +406,11 @@ async function pickCodec(
   return null;
 }
 
-function bitrateFor(width: number, height: number, fps: number): number {
-  // ~0.12 bits per pixel per frame, clamped to sane bounds.
-  const bps = width * height * fps * 0.12;
-  return Math.min(20_000_000, Math.max(1_000_000, Math.round(bps)));
+export function bitrateFor(width: number, height: number, fps: number, level: 'standard' | 'high' = 'standard'): number {
+  // ~0.12 bits per pixel per frame for a final upload; 0.2 for footage
+  // that goes into an editor (1080p30 ≈ 12 Mbps, 1080p60 ≈ 25 Mbps).
+  const bps = width * height * fps * (level === 'high' ? 0.2 : 0.12);
+  return Math.min(level === 'high' ? 40_000_000 : 20_000_000, Math.max(1_000_000, Math.round(bps)));
 }
 
 /**
@@ -524,6 +537,17 @@ function composite(
   keyOntoChroma(ctx, width, height, opts.chroma);
 }
 
+const even = (n: number) => Math.max(2, Math.round(n / 2) * 2);
+
+function scaleFrame(f: NonNullable<ExportOptions['frame']>, k: number): NonNullable<ExportOptions['frame']> {
+  const i = f.inset;
+  return {
+    width: f.width * k,
+    height: f.height * k,
+    inset: { x: Math.round(i.x * k), y: Math.round(i.y * k), w: Math.round(i.w * k), h: Math.round(i.h * k), radius: i.radius * k, border: i.border * k },
+  };
+}
+
 function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
   ctx.beginPath();
   ctx.moveTo(x + r, y);
@@ -610,8 +634,10 @@ async function exportGif(
 ): Promise<ExportResult> {
   const { fps, durationMs } = project.format;
   // The output frame: the map's own size, or the whole frame around a corner map.
-  const width = opts.frame?.width ?? project.format.width;
-  const height = opts.frame?.height ?? project.format.height;
+  const k = opts.scale ?? 1;
+  const width = even((opts.frame?.width ?? project.format.width) * k);
+  const height = even((opts.frame?.height ?? project.format.height) * k);
+  if (opts.frame && k !== 1) opts = { ...opts, frame: scaleFrame(opts.frame, k) };
   const gifFps = Math.min(fps, Math.max(2, opts.gifFps ?? 12));
   // Step through the source timeline at the GIF's own rate.
   const totalFrames = Math.max(1, Math.round((durationMs / 1000) * gifFps));
