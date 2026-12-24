@@ -46,6 +46,8 @@ export interface SavedProject {
   routeColor?: string;
   titleColor?: string;
   titleScrim?: string;
+  /** Map, or a solid key colour for a green-screen export. */
+  backdrop?: 'map' | 'green' | 'blue';
   regions?: RegionExtra[];
   annotations?: AnnotationExtra[];
 }

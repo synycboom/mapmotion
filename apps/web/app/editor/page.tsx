@@ -34,7 +34,7 @@ import {
   type TitlesInput,
   type TripPlanInput,
 } from '@mapmotion/engine';
-import { FrameApplier } from '../../lib/applyFrame';
+import { FrameApplier, forgetBasemap, setBasemapHidden } from '../../lib/applyFrame';
 import { exportVideo, type ExportFormat, type ExportResult } from '../../lib/exporter';
 import { STYLES, getStyle, customStyle, type StyleDef } from '../../lib/styles';
 import {
@@ -76,6 +76,11 @@ import { decodeExtras, encodeExtras, type AnnotationExtra } from '../../lib/extr
 
 /** The route colour every trip starts with. */
 const DEFAULT_ROUTE_COLOR = '#e8590c';
+
+/** What sits behind the route: the map, or a solid key colour for CapCut. */
+type Backdrop = 'map' | 'green' | 'blue';
+const CHROMA: Record<Exclude<Backdrop, 'map'>, string> = { green: '#00ff00', blue: '#0000ff' };
+const ROAD_MODES = new Set(['car', 'walk', 'bike', 'moto']);
 const DEFAULT_TITLE_COLOR = '#ffffff';
 const DEFAULT_TITLE_SCRIM = '#060c168c';
 import { Timeline } from '../../components/Timeline';
@@ -146,6 +151,9 @@ export default function Editor() {
   const [title, setTitle] = useState('');
   const [subtitle, setSubtitle] = useState('');
   const [routeColor, setRouteColor] = useState(DEFAULT_ROUTE_COLOR);
+  const [backdrop, setBackdrop] = useState<Backdrop>('map');
+  const backdropRef = useRef<Backdrop>('map');
+  backdropRef.current = backdrop;
   const [titleColor, setTitleColor] = useState(DEFAULT_TITLE_COLOR);
   const [titleScrim, setTitleScrim] = useState(DEFAULT_TITLE_SCRIM);
   const [outro, setOutro] = useState(false);
@@ -415,6 +423,8 @@ export default function Editor() {
     // Colours, pins, titles, regions and notes ride in `x=`.
     const extras = decodeExtras(params.get('x'), { pin: DEFAULT_PIN });
     if (extras.routeColor) setRouteColor(extras.routeColor);
+    const bgParam = params.get('bg');
+    if (bgParam === 'green' || bgParam === 'blue') setBackdrop(bgParam);
     if (extras.titleColor) setTitleColor(extras.titleColor);
     if (extras.titleScrim) setTitleScrim(extras.titleScrim);
     if (extras.pin) setPin(extras.pin);
@@ -527,6 +537,7 @@ export default function Editor() {
       });
 
       map.on('style.load', () => {
+        forgetBasemap(map);
         rebuildLayers();
         applyAppearanceRef.current?.();
         setStyleLoading(false);
@@ -671,10 +682,14 @@ export default function Editor() {
     const map = mapRef.current;
     if (!map) return;
     try {
+      // Show the basemap as the label switches want it, then hide it again
+      // for a green screen, so the switches and the backdrop never fight.
+      setBasemapHidden(map, false);
       applyLabelVisibility(map, next.labels);
       applyProjection(map, next.projection);
       applyTerrain(map, next.terrain);
       setLayerCounts(countLabelLayers(map));
+      if (backdropRef.current !== 'map') setBasemapHidden(map, true);
     } catch {
       /* appearance is decorative — never break the editor */
     }
@@ -691,11 +706,17 @@ export default function Editor() {
     // guarded and no-op harmlessly if the style isn't ready yet — and
     // 'style.load' re-applies them anyway.
     applyAppearance(appearance);
-  }, [appearance, booted, styleId, applyAppearance]);
+  }, [appearance, booted, styleId, applyAppearance, backdrop]);
 
   useEffect(() => {
     applyAppearanceRef.current = () => applyAppearance(appearance);
   }, [appearance, applyAppearance]);
+
+  // The title band is left out on a key colour, so repaint the titles.
+  useEffect(() => {
+    if (booted) seek(playheadRef.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [backdrop]);
 
   // ---- keep the URL in sync so the map is shareable ----
   useEffect(() => {
@@ -718,6 +739,7 @@ export default function Editor() {
       { pin: DEFAULT_PIN, routeColor: DEFAULT_ROUTE_COLOR },
     );
     if (x) qs.set('x', x);
+    if (backdrop !== 'map') qs.set('bg', backdrop);
     // Carry through params the editor doesn't own, so a dev/test link keeps
     // working after the first state sync.
     const incoming = new URLSearchParams(window.location.search);
@@ -727,7 +749,7 @@ export default function Editor() {
     }
     window.history.replaceState(null, '', `?${qs}`);
     setCopied(false);
-  }, [stops, legModes, appearance, camera, format, styleId, speed, res, booted, routeColor, titleColor, titleScrim, pin, title, subtitle, outro, regions, annotations]);
+  }, [stops, legModes, appearance, camera, format, styleId, speed, res, booted, backdrop, routeColor, titleColor, titleScrim, pin, title, subtitle, outro, regions, annotations]);
 
 
   const runAutotest = async (map: maplibregl.Map) => {
@@ -815,7 +837,7 @@ export default function Editor() {
     const ctx = c.getContext('2d');
     if (!ctx) return;
     ctx.clearRect(0, 0, w, h);
-    drawTitles(ctx, titles, w, h);
+    drawTitles(ctx, titles, w, h, { scrim: backdropRef.current === 'map' });
   };
 
   const togglePlay = () => {
@@ -1157,10 +1179,18 @@ export default function Editor() {
     });
     try {
       const s = styleRef.current;
+      const keyColour = backdrop === 'map' ? undefined : CHROMA[backdrop];
       const res = await exportVideo(map, applier, proj, {
         format: exportFormat,
         watermark: 'MAPMOTION',
-        attribution: s.attribution,
+        // On a green screen the basemap isn't in the video, so its credit
+        // goes too; road routes still credit the OpenStreetMap data.
+        attribution: keyColour
+          ? legModes.some((m) => ROAD_MODES.has(m))
+            ? 'Routes © OpenStreetMap contributors'
+            : undefined
+          : s.attribution,
+        chroma: keyColour,
         settleCapMs: s.settleCapMs,
         audio,
         onProgress: (done, total) => setProgress(done / total),
@@ -1394,6 +1424,7 @@ export default function Editor() {
       routeColor,
       titleColor,
       titleScrim,
+      backdrop,
       regions,
       annotations: annotations as unknown as AnnotationExtra[],
     });
@@ -1419,6 +1450,7 @@ export default function Editor() {
     setSubtitle(p.subtitle ?? '');
     setOutro(!!p.outro);
     setRouteColor(p.routeColor ?? DEFAULT_ROUTE_COLOR);
+    setBackdrop(p.backdrop ?? 'map');
     setTitleColor(p.titleColor ?? DEFAULT_TITLE_COLOR);
     setTitleScrim(p.titleScrim ?? DEFAULT_TITLE_SCRIM);
     setRegions(p.regions ? p.regions.map((r) => ({ ...r, selection: [...r.selection] })) : []);
@@ -2175,6 +2207,68 @@ export default function Editor() {
       hint: 'Format, speed and saved projects',
       content: (
         <>
+          <div style={{ marginBottom: 14 }}>
+            <Label>Background</Label>
+            <div style={{ display: 'flex', gap: 6 }}>
+              {(
+                [
+                  ['map', 'Map'],
+                  ['green', 'Green screen'],
+                  ['blue', 'Blue screen'],
+                ] as const
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  data-testid={`backdrop-${id}`}
+                  aria-pressed={backdrop === id}
+                  onClick={() => setBackdrop(id)}
+                  disabled={exporting}
+                  title={id === 'map' ? 'The route over the map' : `Only the route, pins and labels, over solid ${id} to key out in CapCut`}
+                  style={{
+                    ...btn,
+                    flex: 1,
+                    padding: '7px 4px',
+                    fontSize: 12,
+                    background: backdrop === id ? '#e8590c' : '#1c2a42',
+                    borderColor: backdrop === id ? '#e8590c' : '#34496b',
+                  }}
+                >
+                  {id !== 'map' && (
+                    <span
+                      aria-hidden="true"
+                      style={{ display: 'inline-block', width: 9, height: 9, borderRadius: 2, marginRight: 5, background: CHROMA[id], verticalAlign: 'baseline' }}
+                    />
+                  )}
+                  {label}
+                </button>
+              ))}
+            </div>
+            {backdrop !== 'map' && (
+              <details data-testid="capcut-howto" open style={{ fontSize: 11, marginTop: 8, lineHeight: 1.5, opacity: 0.85 }}>
+                <summary style={{ cursor: 'pointer', fontWeight: 600 }}>Use it in CapCut</summary>
+                <ol style={{ margin: '6px 0 0', paddingLeft: 18 }}>
+                  <li>Export, then put your travel clip on the timeline.</li>
+                  <li>
+                    Phone: tap <b>Overlay</b> → <b>Add overlay</b> and pick this video. Desktop: drag it onto a track
+                    above your clip.
+                  </li>
+                  <li>
+                    Select it, open <b>Cutout</b> or <b>Remove BG</b> (desktop: <b>Video</b> → <b>Remove BG</b>), then{' '}
+                    <b>Chroma key</b>.
+                  </li>
+                  <li>
+                    Pick the {backdrop} with the colour picker and raise <b>Intensity</b> until it's gone. Leave{' '}
+                    <b>Shadow</b> low.
+                  </li>
+                  <li>Drag and pinch the map layer to place it.</li>
+                </ol>
+                <p style={{ margin: '6px 0 0', opacity: 0.7 }}>
+                  The map itself is left out, and edges are kept hard so no {backdrop} rim is left around text. Use blue
+                  if your route or pins are green. Colours under 50% opacity drop out with the background.
+                </p>
+              </details>
+            )}
+          </div>
           <div>
             <Label>Format</Label>
             <div style={{ display: 'flex', gap: 6 }}>
@@ -2244,6 +2338,7 @@ export default function Editor() {
           overflow: 'hidden',
           borderRadius: 8,
           border: '1px solid #223',
+          background: backdrop === 'map' ? undefined : CHROMA[backdrop],
         }}
       >
         <div

@@ -634,3 +634,38 @@ function setData(map: MLMap, id: string, data: GeoJSON.FeatureCollection): void 
   const src = map.getSource(id) as maplibregl.GeoJSONSource | undefined;
   src?.setData(data);
 }
+
+const hiddenBasemap = new WeakMap<MLMap, Map<string, 'visible' | 'none'>>();
+
+/**
+ * Hide or show every basemap layer (land, water, roads, labels), leaving the
+ * trip's own layers alone. With the basemap hidden the map canvas is
+ * transparent apart from routes, pins, notes and regions, which is what a
+ * green-screen export draws over its key colour. Showing restores each
+ * layer's own visibility, so the label switches are kept.
+ */
+export function setBasemapHidden(map: MLMap, hidden: boolean): void {
+  const style = map.getStyle();
+  if (!style?.layers) return;
+  let saved = hiddenBasemap.get(map);
+  if (hidden) {
+    if (!saved) {
+      saved = new Map();
+      hiddenBasemap.set(map, saved);
+    }
+    for (const l of style.layers) {
+      if (isOwnedLayer(l.id) || saved.has(l.id)) continue;
+      const v = (map.getLayoutProperty(l.id, 'visibility') as 'visible' | 'none' | undefined) ?? 'visible';
+      saved.set(l.id, v);
+      map.setLayoutProperty(l.id, 'visibility', 'none');
+    }
+  } else if (saved) {
+    for (const [id, v] of saved) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', v);
+    hiddenBasemap.delete(map);
+  }
+}
+
+/** A new style brings new layers: drop what was saved for the old ones. */
+export function forgetBasemap(map: MLMap): void {
+  hiddenBasemap.delete(map);
+}
