@@ -11,6 +11,7 @@ import {
   quantiseDurations,
   sceneAt,
   tripSegments,
+  fitToLength,
   DEFAULT_PIN,
   PIN_STYLES,
   type Annotation,
@@ -467,6 +468,11 @@ export default function Editor() {
     const extras = decodeExtras(params.get('x'), { pin: DEFAULT_PIN });
     if (extras.routeColor) setRouteColor(extras.routeColor);
     if (extras.travel) setExtras({ ...DEFAULT_EXTRAS, ...extras.travel });
+    if (extras.stopDwells || extras.legDurations) {
+      setStopDwells(extras.stopDwells ?? []);
+      setLegDurations(extras.legDurations ?? []);
+      setMode('studio');
+    }
     const bgParam = params.get('bg');
     if (bgParam === 'green' || bgParam === 'blue') setBackdrop(bgParam);
     const pipParam = params.get('pip');
@@ -785,6 +791,8 @@ export default function Editor() {
         regions,
         annotations: annotations as unknown as AnnotationExtra[],
         travel: JSON.stringify(extras) === JSON.stringify(DEFAULT_EXTRAS) ? undefined : extras,
+        stopDwells,
+        legDurations,
       },
       { pin: DEFAULT_PIN, routeColor: DEFAULT_ROUTE_COLOR },
     );
@@ -803,7 +811,7 @@ export default function Editor() {
     }
     window.history.replaceState(null, '', `?${qs}`);
     setCopied(false);
-  }, [stops, legModes, appearance, camera, format, styleId, speed, res, booted, backdrop, pip, quality, fps, bitrate, extras, routeColor, titleColor, titleScrim, pin, title, subtitle, outro, regions, annotations]);
+  }, [stops, legModes, appearance, camera, format, styleId, speed, res, booted, backdrop, pip, quality, fps, bitrate, extras, stopDwells, legDurations, routeColor, titleColor, titleScrim, pin, title, subtitle, outro, regions, annotations]);
 
 
   const runAutotest = async (map: maplibregl.Map) => {
@@ -1018,6 +1026,30 @@ export default function Editor() {
     );
     setMode('studio');
     track('beat_snapped', { bpm: audio?.track.bpm ?? null, segments: dwells.length + legs.length });
+  };
+
+  /**
+   * Stretch or squeeze the trip to a set length (a 15-second Reel, or the
+   * clip it goes over in CapCut), keeping each stop's and leg's share, and
+   * optionally landing every cut on the beat. Like snapping, it writes the
+   * Studio timings, so the result can be seen and changed.
+   */
+  const [fitSeconds, setFitSeconds] = useState(15);
+  const [fitToBeat, setFitToBeat] = useState(true);
+  const fitLength = (seconds = fitSeconds, onBeat = fitToBeat) => {
+    const proj = projectRef.current;
+    if (!proj) return;
+    const beats = audio?.track.beats ?? [];
+    const period = onBeat && beats.length ? (audio?.track.periodMs ?? beatPeriodMs(beats)) : null;
+    const { dwells, legs } = tripSegments(proj);
+    const f = fitToLength(dwells, legs, Math.round(seconds * 1000), { periodMs: period });
+    setStopDwells(f.dwells);
+    setLegDurations(f.legs);
+    if (period) {
+      setAudio((prev) => (prev ? { ...prev, track: { ...prev.track, offsetMs: Math.round(beats[0] ?? 0) } } : prev));
+    }
+    setMode('studio');
+    track('length_fitted', { seconds, on_beat: !!period });
   };
 
   /**
@@ -2604,6 +2636,55 @@ export default function Editor() {
                 {exportFormat === 'gif' ? ' · GIF stays at 12 fps' : ''}
               </p>
             </div>
+          </div>
+          <div data-testid="fit-length" style={{ marginTop: 14 }}>
+            <Label>Fit to a clip length</Label>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, alignItems: 'center', fontSize: 11 }}>
+              {[10, 15, 30, 60].map((n) => (
+                <button
+                  key={n}
+                  data-testid={`fit-${n}`}
+                  disabled={exporting || !project}
+                  onClick={() => {
+                    setFitSeconds(n);
+                    fitLength(n);
+                  }}
+                  style={{ ...btn, padding: '5px 9px', fontSize: 11 }}
+                >
+                  {n} s
+                </button>
+              ))}
+              <input
+                data-testid="fit-seconds"
+                type="number"
+                min={2}
+                max={600}
+                step={0.5}
+                value={fitSeconds}
+                disabled={exporting}
+                onChange={(e) => setFitSeconds(Math.max(2, Math.min(600, Number(e.target.value) || 0)))}
+                aria-label="Clip length in seconds"
+                style={{ ...inputStyle, width: 64, padding: '4px 6px', fontSize: 12 }}
+              />
+              <button data-testid="fit-apply" disabled={exporting || !project} onClick={() => fitLength()} style={{ ...btn, padding: '5px 10px', fontSize: 11 }}>
+                Fit
+              </button>
+            </div>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, marginTop: 6, opacity: audio?.track.beats.length ? 0.85 : 0.45 }}>
+              <input
+                data-testid="fit-beat"
+                type="checkbox"
+                checked={fitToBeat && !!audio?.track.beats.length}
+                disabled={exporting || !audio?.track.beats.length}
+                onChange={(e) => setFitToBeat(e.target.checked)}
+              />
+              {audio?.track.beats.length
+                ? `Land every stop on the beat (${audio.track.bpm} BPM)`
+                : 'Add a soundtrack in Audio to land every stop on the beat'}
+            </label>
+            <p style={{ fontSize: 10, opacity: 0.45, margin: '5px 0 0' }}>
+              Now {(dur / 1000).toFixed(1)} s. Each stop and leg keeps its share of the time; fine-tune them in Studio.
+            </p>
           </div>
 
           <div style={{ marginTop: 16 }}>

@@ -497,3 +497,95 @@ export function offsetToFirstBeat(beats: readonly number[], skipBeats = 0): numb
   const i = Math.min(beats.length - 1, Math.max(0, Math.round(skipBeats)));
   return Math.max(0, beats[i]!);
 }
+
+export interface FitOptions {
+  /** The still frames after the last stop, which the compiler adds. */
+  tailMs?: number;
+  /** Beat length: when given, every stop and leg is a whole half-beat. */
+  periodMs?: number | null;
+  minDwellMs?: number;
+  minLegMs?: number;
+}
+
+/**
+ * Stretch or squeeze a trip to a set length, such as a 15-second Reel or
+ * the length of a clip in CapCut, keeping each stop's and leg's share of
+ * the time. With a beat length, each one is also a whole number of half
+ * beats, so every arrival and departure lands on the music; the total is
+ * then the nearest half beat to the target.
+ */
+export function fitToLength(
+  dwells: readonly number[],
+  legs: readonly number[],
+  targetMs: number,
+  opts: FitOptions = {},
+): { dwells: number[]; legs: number[]; totalMs: number } {
+  const tail = opts.tailMs ?? 400;
+  const minDwell = opts.minDwellMs ?? 300;
+  const minLeg = opts.minLegMs ?? 700;
+  const all = [...dwells, ...legs].map((d) => (Number.isFinite(d) && d > 0 ? d : 1));
+  const mins = [...dwells.map(() => minDwell), ...legs.map(() => minLeg)];
+  const avail = Math.max(mins.reduce((a, b) => a + b, 0), targetMs - tail);
+
+  let out: number[];
+  if (opts.periodMs && opts.periodMs > 0) {
+    const unit = opts.periodMs / 2;
+    const minUnits = mins.map((m) => Math.max(1, Math.ceil(m / unit)));
+    const totalUnits = Math.max(minUnits.reduce((a, b) => a + b, 0), Math.round(avail / unit));
+    out = allocate(all, totalUnits, minUnits).map((u) => Math.round(u * unit));
+  } else {
+    // Whole milliseconds, adding up exactly.
+    out = allocate(all, Math.round(avail), mins.map((m) => Math.round(m)));
+  }
+  return {
+    dwells: out.slice(0, dwells.length),
+    legs: out.slice(dwells.length),
+    totalMs: out.reduce((a, b) => a + b, 0) + tail,
+  };
+}
+
+/**
+ * Split `total` whole units across items in proportion to their weights,
+ * none below its minimum, with the leftover going to the largest remainders.
+ */
+function allocate(weights: number[], total: number, mins: number[]): number[] {
+  const n = weights.length;
+  const out = new Array<number>(n).fill(0);
+  const fixed = new Array<boolean>(n).fill(false);
+  let left = total;
+  // Clamp the ones whose share would fall under their minimum, then share
+  // the rest among the others; repeat until nothing more falls under.
+  for (let pass = 0; pass < n; pass++) {
+    const free = weights.reduce((a, w, i) => (fixed[i] ? a : a + w), 0);
+    let changed = false;
+    for (let i = 0; i < n; i++) {
+      if (fixed[i]) continue;
+      if ((weights[i]! / free) * left < mins[i]!) {
+        out[i] = mins[i]!;
+        fixed[i] = true;
+        left -= mins[i]!;
+        changed = true;
+      }
+    }
+    if (!changed) break;
+  }
+  const free = weights.reduce((a, w, i) => (fixed[i] ? a : a + w), 0);
+  const shares = weights.map((w, i) => (fixed[i] || free <= 0 ? 0 : (w / free) * left));
+  let used = 0;
+  for (let i = 0; i < n; i++) {
+    if (fixed[i]) continue;
+    out[i] = Math.floor(shares[i]!);
+    used += out[i]!;
+  }
+  let rest = left - used;
+  const order = shares
+    .map((s, i) => ({ i, r: fixed[i] ? -1 : s - Math.floor(s) }))
+    .sort((a, b) => b.r - a.r);
+  for (const { i } of order) {
+    if (rest <= 0) break;
+    if (fixed[i]) continue;
+    out[i]! += 1;
+    rest -= 1;
+  }
+  return out;
+}

@@ -49,6 +49,9 @@ export interface ProjectExtras {
   regions?: RegionExtra[];
   annotations?: AnnotationExtra[];
   travel?: TravelExtras;
+  /** Studio timings per stop and leg, ms; null means "work it out". */
+  stopDwells?: (number | null)[];
+  legDurations?: (number | null)[];
 }
 
 const VERSION = 1;
@@ -99,6 +102,8 @@ export function encodeExtras(e: ProjectExtras, defaults: { pin: PinAppearance; r
     }));
   }
   if (e.travel) out.tx = e.travel;
+  if (e.stopDwells?.some((d) => d !== null)) out.sd = e.stopDwells.map((d) => (d === null ? null : Math.round(d)));
+  if (e.legDurations?.some((d) => d !== null)) out.ld = e.legDurations.map((d) => (d === null ? null : Math.round(d)));
   if (Object.keys(out).length === 1) return null;
   return toBase64Url(JSON.stringify(out));
 }
@@ -178,6 +183,10 @@ export function decodeExtras(raw: string | null, defaults: { pin: PinAppearance 
         ...(a.closed === true ? { closed: true } : {}),
       }));
   }
+  const times = (v: unknown) =>
+    Array.isArray(v) ? v.slice(0, 200).map((d) => (typeof d === 'number' && d > 0 ? Math.min(600000, d) : null)) : undefined;
+  if (times(o.sd)) out.stopDwells = times(o.sd);
+  if (times(o.ld)) out.legDurations = times(o.ld);
   if (o.tx && typeof o.tx === 'object') {
     const t = o.tx as Record<string, unknown>;
     const corner = ['tl', 'tr', 'bl', 'br'].includes(t.counterCorner as string) ? (t.counterCorner as TravelExtras['counterCorner']) : 'tl';
