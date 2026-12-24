@@ -53,6 +53,12 @@ export interface ExportOptions {
   watermark?: string;
   /** Attribution line composited into every frame (OSM license requires it). */
   attribution?: string;
+  /**
+   * Green-screen export: the basemap is left out and everything else is
+   * drawn over this solid colour (`#rrggbb`), for keying out in CapCut or
+   * any editor. The caller hides the basemap; the exporter keys the edges.
+   */
+  chroma?: string;
   /** Per-frame settle budget; remote-tile styles need more than local GeoJSON. */
   settleCapMs?: number;
   onProgress?: (done: number, total: number) => void;
@@ -157,7 +163,7 @@ export async function exportVideo(
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
-  const ctx = canvas.getContext('2d', { willReadFrequently: false })!;
+  const ctx = canvas.getContext('2d', { willReadFrequently: !!opts.chroma })!;
 
   const mapCanvas = map.getCanvas();
   const t0 = performance.now();
@@ -197,10 +203,8 @@ export async function exportVideo(
     applier.apply(frame);
     if (!(await settle(map, settleCapMs))) incompleteFrames++;
 
-    ctx.drawImage(mapCanvas, 0, 0, width, height);
-    // Same function the preview uses, so titles land identically.
-    drawTitles(ctx, frame.titles, width, height);
-    drawOverlays(ctx, width, height, opts.watermark, opts.attribution);
+    // Same title function the preview uses, so titles land identically.
+    composite(ctx, mapCanvas, frame.titles, width, height, opts);
 
     const videoFrame = new VideoFrame(canvas, {
       timestamp: Math.round((i * 1e6) / fps),
@@ -462,6 +466,54 @@ function waitForIdle(map: MLMap, ms: number): Promise<boolean> {
   });
 }
 
+/** One finished frame: map, titles, overlays, and the chroma key if asked. */
+function composite(
+  ctx: CanvasRenderingContext2D,
+  mapCanvas: HTMLCanvasElement,
+  titles: Parameters<typeof drawTitles>[1],
+  width: number,
+  height: number,
+  opts: ExportOptions,
+): void {
+  if (!opts.chroma) {
+    ctx.drawImage(mapCanvas, 0, 0, width, height);
+    drawTitles(ctx, titles, width, height);
+    drawOverlays(ctx, width, height, opts.watermark, opts.attribution);
+    return;
+  }
+  ctx.clearRect(0, 0, width, height);
+  ctx.drawImage(mapCanvas, 0, 0, width, height);
+  drawTitles(ctx, titles, width, height, { scrim: false });
+  if (opts.attribution) drawOverlays(ctx, width, height, undefined, opts.attribution);
+  keyOntoChroma(ctx, width, height, opts.chroma);
+}
+
+/**
+ * Put the frame on the solid key colour with no soft edges.
+ *
+ * A soft edge is half the route and half the background, so over green it
+ * comes out greenish: the fringe a keyer leaves behind around text and
+ * lines. Instead every pixel is either fully the drawing (its own colour,
+ * at full strength) or fully the key colour. Edges are a touch harder, and
+ * nothing in the frame is a mix of the drawing and the green.
+ */
+export function keyOntoChroma(ctx: CanvasRenderingContext2D, width: number, height: number, hex: string): void {
+  const img = ctx.getImageData(0, 0, width, height);
+  const d = img.data;
+  const r = parseInt(hex.slice(1, 3), 16);
+  const g = parseInt(hex.slice(3, 5), 16);
+  const b = parseInt(hex.slice(5, 7), 16);
+  for (let i = 0; i < d.length; i += 4) {
+    if (d[i + 3]! < 128) {
+      d[i] = r;
+      d[i + 1] = g;
+      d[i + 2] = b;
+    }
+    d[i + 3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+}
+
 function drawOverlays(
   ctx: CanvasRenderingContext2D,
   width: number,
@@ -540,9 +592,7 @@ async function exportGif(
     applier.apply(frame);
     if (!(await settle(map, settleCapMs))) incompleteFrames++;
 
-    ctx.drawImage(mapCanvas, 0, 0, width, height);
-    drawTitles(ctx, frame.titles, width, height);
-    drawOverlays(ctx, width, height, opts.watermark, opts.attribution);
+    composite(ctx, mapCanvas, frame.titles, width, height, opts);
 
     const { data } = ctx.getImageData(0, 0, width, height);
     // Per-frame palette: maps change colour a lot across a fly-through, and

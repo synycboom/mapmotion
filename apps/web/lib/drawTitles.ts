@@ -21,6 +21,7 @@ export function drawTitles(
   titles: readonly TitleState[],
   width: number,
   height: number,
+  options: { scrim?: boolean } = {},
 ): void {
   if (titles.length === 0) return;
 
@@ -58,7 +59,8 @@ export function drawTitles(
     grad.addColorStop(0.5, rgba(scrim, scrim.a * opacity));
     grad.addColorStop(1, rgba(scrim, 0));
     ctx.fillStyle = grad;
-    ctx.fillRect(
+    // The soft band is left out on a green screen: a fade cannot be keyed.
+    if (options.scrim !== false) ctx.fillRect(
       0,
       y - lineHeight / 2 - scrimPad,
       width,
