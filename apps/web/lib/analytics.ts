@@ -48,6 +48,7 @@ export type AnalyticsEvent =
   | 'export_failed'
   | 'audio_added'
   | 'beat_snapped'
+  | 'length_fitted'
   | 'photos_imported'
   | 'region_added'
   | 'annotation_added';
