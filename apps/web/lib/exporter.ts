@@ -1,6 +1,7 @@
 import type { Map as MLMap } from 'maplibre-gl';
 import { sceneAt, type Project } from '@mapmotion/engine';
 import { drawTitles } from './drawTitles';
+import type { Inset } from './layout';
 import type { FrameApplier } from './applyFrame';
 import { Muxer as Mp4Muxer, ArrayBufferTarget as Mp4Target } from 'mp4-muxer';
 import { Muxer as WebmMuxer, ArrayBufferTarget as WebmTarget } from 'webm-muxer';
@@ -59,6 +60,12 @@ export interface ExportOptions {
    * any editor. The caller hides the basemap; the exporter keys the edges.
    */
   chroma?: string;
+  /**
+   * Corner map: the output frame is this size and the map (rendered at the
+   * box's size) is placed in the box. Needs `chroma` for the rest of the
+   * frame.
+   */
+  frame?: { width: number; height: number; inset: Inset };
   /** Per-frame settle budget; remote-tile styles need more than local GeoJSON. */
   settleCapMs?: number;
   onProgress?: (done: number, total: number) => void;
@@ -92,7 +99,10 @@ export async function exportVideo(
 ): Promise<ExportResult> {
   if (opts.format === 'gif') return exportGif(map, applier, project, opts);
 
-  const { width, height, fps, durationMs } = project.format;
+  const { fps, durationMs } = project.format;
+  // The output frame: the map's own size, or the whole frame around a corner map.
+  const width = opts.frame?.width ?? project.format.width;
+  const height = opts.frame?.height ?? project.format.height;
   const totalFrames = Math.max(1, Math.round((durationMs / 1000) * fps));
 
   const choice = await pickCodec(width, height, fps);
@@ -482,10 +492,46 @@ function composite(
     return;
   }
   ctx.clearRect(0, 0, width, height);
-  ctx.drawImage(mapCanvas, 0, 0, width, height);
+  const inset = opts.frame?.inset;
+  if (inset) {
+    // The map in its rounded box, with a white edge so it reads as a card.
+    ctx.save();
+    roundRect(ctx, inset.x, inset.y, inset.w, inset.h, inset.radius);
+    ctx.clip();
+    ctx.drawImage(mapCanvas, inset.x, inset.y, inset.w, inset.h);
+    ctx.restore();
+    ctx.save();
+    ctx.lineWidth = inset.border;
+    ctx.strokeStyle = '#ffffff';
+    roundRect(ctx, inset.x, inset.y, inset.w, inset.h, inset.radius);
+    ctx.stroke();
+    ctx.restore();
+  } else {
+    ctx.drawImage(mapCanvas, 0, 0, width, height);
+  }
   drawTitles(ctx, titles, width, height, { scrim: false });
-  if (opts.attribution) drawOverlays(ctx, width, height, undefined, opts.attribution);
+  if (opts.attribution) {
+    if (inset) {
+      // The map's credit sits inside the map's box.
+      ctx.save();
+      ctx.translate(inset.x + inset.radius * 0.4, inset.y - inset.radius * 0.2);
+      drawOverlays(ctx, inset.w, inset.h, undefined, opts.attribution);
+      ctx.restore();
+    } else {
+      drawOverlays(ctx, width, height, undefined, opts.attribution);
+    }
+  }
   keyOntoChroma(ctx, width, height, opts.chroma);
+}
+
+function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
 }
 
 /**
@@ -562,7 +608,10 @@ async function exportGif(
   project: Project,
   opts: ExportOptions,
 ): Promise<ExportResult> {
-  const { width, height, fps, durationMs } = project.format;
+  const { fps, durationMs } = project.format;
+  // The output frame: the map's own size, or the whole frame around a corner map.
+  const width = opts.frame?.width ?? project.format.width;
+  const height = opts.frame?.height ?? project.format.height;
   const gifFps = Math.min(fps, Math.max(2, opts.gifFps ?? 12));
   // Step through the source timeline at the GIF's own rate.
   const totalFrames = Math.max(1, Math.round((durationMs / 1000) * gifFps));

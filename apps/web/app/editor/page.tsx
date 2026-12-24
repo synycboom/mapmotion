@@ -71,6 +71,7 @@ import {
 import { saveProject, type SavedProject } from '../../lib/projectLibrary';
 import { ColorPicker } from '../../components/ColorPicker';
 import { NoteEditor } from '../../components/NoteEditor';
+import { CORNERS, cornerInset, isCorner, type Corner } from '../../lib/layout';
 import { opaqueHex } from '../../lib/color';
 import { decodeExtras, encodeExtras, type AnnotationExtra } from '../../lib/extras';
 
@@ -152,8 +153,15 @@ export default function Editor() {
   const [subtitle, setSubtitle] = useState('');
   const [routeColor, setRouteColor] = useState(DEFAULT_ROUTE_COLOR);
   const [backdrop, setBackdrop] = useState<Backdrop>('map');
+  /** Corner map: which corner, or null for the full frame. */
+  const [pip, setPip] = useState<Corner | null>(null);
+  // A corner map always sits on a key colour; green unless blue is chosen.
+  const keyName: Backdrop = pip && backdrop === 'map' ? 'green' : backdrop;
   const backdropRef = useRef<Backdrop>('map');
-  backdropRef.current = backdrop;
+  backdropRef.current = keyName;
+  /** Hide the basemap only for a full-frame green screen. */
+  const hideBaseRef = useRef(false);
+  hideBaseRef.current = keyName !== 'map' && !pip;
   const [titleColor, setTitleColor] = useState(DEFAULT_TITLE_COLOR);
   const [titleScrim, setTitleScrim] = useState(DEFAULT_TITLE_SCRIM);
   const [outro, setOutro] = useState(false);
@@ -224,7 +232,13 @@ export default function Editor() {
   const directorOpen = directorChoice ?? !compact;
   const directorDocked = !compact;
   const previewRef = useRef<HTMLDivElement>(null);
-  const fitDims = scaledDims(format, res);
+  // The output frame, the corner box when there is one, and the map's size.
+  const frameDims = scaledDims(format, res);
+  const inset = pip ? cornerInset(frameDims.width, frameDims.height, pip) : null;
+  const mapDims = inset ? { width: inset.w, height: inset.h } : frameDims;
+  const frameDimsRef = useRef(frameDims);
+  frameDimsRef.current = frameDims;
+  const fitDims = frameDims;
   // Stacked, the preview gets half the screen and the controls scroll under
   // it. Side by side, it gets the window minus the transport row.
   const scale = usePreviewFit(
@@ -267,7 +281,7 @@ export default function Editor() {
   /** The compiled trip, without notes — recomputed whenever the inputs change. */
   const baseProject = useMemo<Project | null>(() => {
     if (stops.length < 2) return null;
-    const out = scaledDims(format, res);
+    const out = mapDims;
     const compiled = compileTrip('Trip', stops, {
       format: { width: out.width, height: out.height, fps: 30 },
       zoomPreset: camera.zoomPreset,
@@ -317,6 +331,7 @@ export default function Editor() {
     routeColor,
     titleColor,
     titleScrim,
+    pip,
   ]);
 
   /**
@@ -367,10 +382,11 @@ export default function Editor() {
    * placeholder in the stop list. Derived from the same function the compiler
    * uses, so the number in the UI is the number that renders.
    */
-  const autoZooms = useMemo(() => {
-    const out = scaledDims(format, res);
-    return autoStopZooms(stops, Math.min(out.width, out.height));
-  }, [stops, format, res]);
+  const autoZooms = useMemo(
+    () => autoStopZooms(stops, Math.min(mapDims.width, mapDims.height)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [stops, mapDims.width, mapDims.height],
+  );
 
   useEffect(() => {
     projectRef.current = project;
@@ -425,6 +441,8 @@ export default function Editor() {
     if (extras.routeColor) setRouteColor(extras.routeColor);
     const bgParam = params.get('bg');
     if (bgParam === 'green' || bgParam === 'blue') setBackdrop(bgParam);
+    const pipParam = params.get('pip');
+    if (isCorner(pipParam)) setPip(pipParam);
     if (extras.titleColor) setTitleColor(extras.titleColor);
     if (extras.titleScrim) setTitleScrim(extras.titleScrim);
     if (extras.pin) setPin(extras.pin);
@@ -602,7 +620,7 @@ export default function Editor() {
       const t = Math.min(playheadRef.current, proj.format.durationMs);
       const frame = sceneAt(proj, t);
       applier.apply(frame);
-      paintOverlay(frame.titles, proj.format.width, proj.format.height);
+      paintOverlay(frame.titles, frameDimsRef.current.width, frameDimsRef.current.height);
       // Rasterise vehicle sprites in the background; the next frame picks
       // them up. Export awaits this explicitly before capturing.
       void applier.ensureIcons().then(() => {
@@ -689,7 +707,7 @@ export default function Editor() {
       applyProjection(map, next.projection);
       applyTerrain(map, next.terrain);
       setLayerCounts(countLabelLayers(map));
-      if (backdropRef.current !== 'map') setBasemapHidden(map, true);
+      if (hideBaseRef.current) setBasemapHidden(map, true);
     } catch {
       /* appearance is decorative — never break the editor */
     }
@@ -706,7 +724,7 @@ export default function Editor() {
     // guarded and no-op harmlessly if the style isn't ready yet — and
     // 'style.load' re-applies them anyway.
     applyAppearance(appearance);
-  }, [appearance, booted, styleId, applyAppearance, backdrop]);
+  }, [appearance, booted, styleId, applyAppearance, backdrop, pip]);
 
   useEffect(() => {
     applyAppearanceRef.current = () => applyAppearance(appearance);
@@ -716,7 +734,7 @@ export default function Editor() {
   useEffect(() => {
     if (booted) seek(playheadRef.current);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [backdrop]);
+  }, [backdrop, pip]);
 
   // ---- keep the URL in sync so the map is shareable ----
   useEffect(() => {
@@ -740,6 +758,7 @@ export default function Editor() {
     );
     if (x) qs.set('x', x);
     if (backdrop !== 'map') qs.set('bg', backdrop);
+    if (pip) qs.set('pip', pip);
     // Carry through params the editor doesn't own, so a dev/test link keeps
     // working after the first state sync.
     const incoming = new URLSearchParams(window.location.search);
@@ -749,7 +768,7 @@ export default function Editor() {
     }
     window.history.replaceState(null, '', `?${qs}`);
     setCopied(false);
-  }, [stops, legModes, appearance, camera, format, styleId, speed, res, booted, backdrop, routeColor, titleColor, titleScrim, pin, title, subtitle, outro, regions, annotations]);
+  }, [stops, legModes, appearance, camera, format, styleId, speed, res, booted, backdrop, pip, routeColor, titleColor, titleScrim, pin, title, subtitle, outro, regions, annotations]);
 
 
   const runAutotest = async (map: maplibregl.Map) => {
@@ -816,7 +835,7 @@ export default function Editor() {
     setPlayheadMs(clamped);
     const frame = sceneAt(proj, clamped);
     applier.apply(frame);
-    paintOverlay(frame.titles, proj.format.width, proj.format.height);
+    paintOverlay(frame.titles, frameDimsRef.current.width, frameDimsRef.current.height);
   };
 
   /**
@@ -1179,18 +1198,19 @@ export default function Editor() {
     });
     try {
       const s = styleRef.current;
-      const keyColour = backdrop === 'map' ? undefined : CHROMA[backdrop];
+      const keyColour = keyName === 'map' ? undefined : CHROMA[keyName];
       const res = await exportVideo(map, applier, proj, {
         format: exportFormat,
         watermark: 'MAPMOTION',
         // On a green screen the basemap isn't in the video, so its credit
         // goes too; road routes still credit the OpenStreetMap data.
-        attribution: keyColour
+        attribution: keyColour && !inset
           ? legModes.some((m) => ROAD_MODES.has(m))
             ? 'Routes © OpenStreetMap contributors'
             : undefined
           : s.attribution,
         chroma: keyColour,
+        frame: inset ? { width: frameDims.width, height: frameDims.height, inset } : undefined,
         settleCapMs: s.settleCapMs,
         audio,
         onProgress: (done, total) => setProgress(done / total),
@@ -1425,6 +1445,7 @@ export default function Editor() {
       titleColor,
       titleScrim,
       backdrop,
+      pip,
       regions,
       annotations: annotations as unknown as AnnotationExtra[],
     });
@@ -1451,6 +1472,7 @@ export default function Editor() {
     setOutro(!!p.outro);
     setRouteColor(p.routeColor ?? DEFAULT_ROUTE_COLOR);
     setBackdrop(p.backdrop ?? 'map');
+    setPip(p.pip ?? null);
     setTitleColor(p.titleColor ?? DEFAULT_TITLE_COLOR);
     setTitleScrim(p.titleScrim ?? DEFAULT_TITLE_SCRIM);
     setRegions(p.regions ? p.regions.map((r) => ({ ...r, selection: [...r.selection] })) : []);
@@ -2208,6 +2230,52 @@ export default function Editor() {
       content: (
         <>
           <div style={{ marginBottom: 14 }}>
+            <Label>Layout</Label>
+            <div style={{ display: 'flex', gap: 6 }}>
+              <button
+                data-testid="layout-full"
+                aria-pressed={!pip}
+                onClick={() => setPip(null)}
+                disabled={exporting}
+                style={{ ...btn, flex: 1, padding: '7px 4px', fontSize: 12, background: !pip ? '#e8590c' : '#1c2a42', borderColor: !pip ? '#e8590c' : '#34496b' }}
+              >
+                Full frame
+              </button>
+              <button
+                data-testid="layout-corner"
+                aria-pressed={!!pip}
+                onClick={() => setPip((p) => p ?? 'tr')}
+                disabled={exporting}
+                title="A small map card in a corner, over a key colour, to sit on top of your travel clip"
+                style={{ ...btn, flex: 1, padding: '7px 4px', fontSize: 12, background: pip ? '#e8590c' : '#1c2a42', borderColor: pip ? '#e8590c' : '#34496b' }}
+              >
+                Corner map
+              </button>
+            </div>
+            {pip && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 7, fontSize: 11 }}>
+                <span style={{ opacity: 0.6 }}>Corner</span>
+                {CORNERS.map((c) => (
+                  <button
+                    key={c}
+                    data-testid={`corner-${c}`}
+                    aria-pressed={pip === c}
+                    aria-label={{ tl: 'Top left', tr: 'Top right', bl: 'Bottom left', br: 'Bottom right' }[c]}
+                    title={{ tl: 'Top left', tr: 'Top right', bl: 'Bottom left', br: 'Bottom right' }[c]}
+                    onClick={() => setPip(c)}
+                    disabled={exporting}
+                    style={{ ...btn, width: 30, padding: '4px 0', fontSize: 13, background: pip === c ? '#e8590c' : '#1c2a42', borderColor: pip === c ? '#e8590c' : '#34496b' }}
+                  >
+                    {{ tl: '↖', tr: '↗', bl: '↙', br: '↘' }[c]}
+                  </button>
+                ))}
+                <span style={{ opacity: 0.5, marginLeft: 4 }}>
+                  {inset ? `${inset.w}×${inset.h} map` : ''}
+                </span>
+              </div>
+            )}
+          </div>
+          <div style={{ marginBottom: 14 }}>
             <Label>Background</Label>
             <div style={{ display: 'flex', gap: 6 }}>
               {(
@@ -2222,15 +2290,22 @@ export default function Editor() {
                   data-testid={`backdrop-${id}`}
                   aria-pressed={backdrop === id}
                   onClick={() => setBackdrop(id)}
-                  disabled={exporting}
-                  title={id === 'map' ? 'The route over the map' : `Only the route, pins and labels, over solid ${id} to key out in CapCut`}
+                  disabled={exporting || (!!pip && id === 'map')}
+                  title={
+                    id === 'map'
+                      ? pip
+                        ? 'A corner map sits on a key colour'
+                        : 'The route over the map'
+                      : `Only the route, pins and labels, over solid ${id} to key out in CapCut`
+                  }
                   style={{
                     ...btn,
                     flex: 1,
                     padding: '7px 4px',
                     fontSize: 12,
-                    background: backdrop === id ? '#e8590c' : '#1c2a42',
-                    borderColor: backdrop === id ? '#e8590c' : '#34496b',
+                    background: keyName === id ? '#e8590c' : '#1c2a42',
+                    borderColor: keyName === id ? '#e8590c' : '#34496b',
+                    opacity: pip && id === 'map' ? 0.4 : 1,
                   }}
                 >
                   {id !== 'map' && (
@@ -2243,7 +2318,7 @@ export default function Editor() {
                 </button>
               ))}
             </div>
-            {backdrop !== 'map' && (
+            {keyName !== 'map' && (
               <details data-testid="capcut-howto" open style={{ fontSize: 11, marginTop: 8, lineHeight: 1.5, opacity: 0.85 }}>
                 <summary style={{ cursor: 'pointer', fontWeight: 600 }}>Use it in CapCut</summary>
                 <ol style={{ margin: '6px 0 0', paddingLeft: 18 }}>
@@ -2257,14 +2332,17 @@ export default function Editor() {
                     <b>Chroma key</b>.
                   </li>
                   <li>
-                    Pick the {backdrop} with the colour picker and raise <b>Intensity</b> until it's gone. Leave{' '}
+                    Pick the {keyName} with the colour picker and raise <b>Intensity</b> until it's gone. Leave{' '}
                     <b>Shadow</b> low.
                   </li>
                   <li>Drag and pinch the map layer to place it.</li>
                 </ol>
                 <p style={{ margin: '6px 0 0', opacity: 0.7 }}>
-                  The map itself is left out, and edges are kept hard so no {backdrop} rim is left around text. Use blue
-                  if your route or pins are green. Colours under 50% opacity drop out with the background.
+                  {pip
+                    ? `The map stays in its card and everything around it is ${keyName}.`
+                    : 'The map itself is left out.'}{' '}
+                  Edges are kept hard so no {keyName} rim is left around text. Use blue if your route or pins are green.
+                  Colours under 50% opacity drop out with the background.
                 </p>
               </details>
             )}
@@ -2338,30 +2416,34 @@ export default function Editor() {
           overflow: 'hidden',
           borderRadius: 8,
           border: '1px solid #223',
-          background: backdrop === 'map' ? undefined : CHROMA[backdrop],
+          background: keyName === 'map' ? undefined : CHROMA[keyName],
         }}
       >
+        {/* The map's own box: the whole frame, or the corner card. Notes,
+            drawing and the credit live inside it, so their positions are
+            the map's. */}
+        <div
+          data-testid="map-box"
+          style={{
+            position: 'absolute',
+            left: (inset?.x ?? 0) * scale,
+            top: (inset?.y ?? 0) * scale,
+            width: mapDims.width * scale,
+            height: mapDims.height * scale,
+            overflow: 'hidden',
+            borderRadius: inset ? inset.radius * scale : 0,
+            boxShadow: inset ? `0 0 0 ${Math.max(1, inset.border * scale)}px #fff` : undefined,
+          }}
+        >
         <div
           ref={containerRef}
           style={{
-            width: dims.width,
-            height: dims.height,
+            width: mapDims.width,
+            height: mapDims.height,
             transform: `scale(${scale})`,
             transformOrigin: 'top left',
             // The map is non-interactive, so touches belong to the page.
             touchAction: 'pan-y',
-          }}
-        />
-        <canvas
-          ref={overlayRef}
-          data-testid="title-overlay"
-          style={{
-            position: 'absolute',
-            top: 0,
-            left: 0,
-            width: dims.width * scale,
-            height: dims.height * scale,
-            pointerEvents: 'none',
           }}
         />
         <div
@@ -2460,6 +2542,20 @@ export default function Editor() {
             </div>
           </div>
         )}
+        </div>
+        <canvas
+          ref={overlayRef}
+          data-testid="title-overlay"
+          style={{
+            position: 'absolute',
+            top: 0,
+            left: 0,
+            width: dims.width * scale,
+            height: dims.height * scale,
+            pointerEvents: 'none',
+            zIndex: 4,
+          }}
+        />
         {contextLost && (
           <div
             data-testid="context-lost"
