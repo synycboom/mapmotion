@@ -80,6 +80,7 @@ export function buildAnnotationGeometry(
           size: a.fontSize,
           halo: a.haloColor,
           sprite: '',
+          rotation: a.rotation ?? 0,
         },
         geometry: { type: 'Point', coordinates: a.coordinates[0] ?? [0, 0] },
       });
@@ -97,6 +98,7 @@ export function buildAnnotationGeometry(
           size: a.sizePx,
           halo: '',
           sprite: a.imageUrl ? annotationImageId(a.id, a.imageUrl) : '',
+          rotation: a.rotation ?? 0,
         },
         geometry: { type: 'Point', coordinates: a.coordinates[0] ?? [0, 0] },
       });
@@ -107,7 +109,7 @@ export function buildAnnotationGeometry(
     if (!from || !to) continue;
 
     if (isFilled(a.kind)) {
-      const ring = a.kind === 'rect' ? rectRing(from, to) : circleRing(from, to);
+      const ring = a.kind === 'rect' ? rectRing(from, to, a.rotation ?? 0) : circleRing(from, to);
       // Filled shapes grow from their anchor rather than drawing on, so the
       // whole ring is present from the first frame and only opacity moves.
       fills.push({
@@ -228,6 +230,9 @@ export function annotationLayers(): Array<Parameters<MLMap['addLayer']>[0]> {
         'icon-size': ['*', 0.5, ['/', ['coalesce', ['get', 'size'], 80], 80]],
         'icon-allow-overlap': true,
         'icon-ignore-placement': true,
+        // Turned relative to the screen, so an upright note stays upright
+        // while the camera orbits.
+        'icon-rotate': ['coalesce', ['get', 'rotation'], 0],
       },
       paint: { 'icon-opacity': ['coalesce', ['get', 'opacity'], 0] },
     },
@@ -242,6 +247,7 @@ export function annotationLayers(): Array<Parameters<MLMap['addLayer']>[0]> {
         'text-font': ['Noto Sans Regular'],
         'text-allow-overlap': true,
         'text-ignore-placement': true,
+        'text-rotate': ['coalesce', ['get', 'rotation'], 0],
       },
       paint: {
         'text-color': ['coalesce', ['get', 'color'], '#ffffff'],

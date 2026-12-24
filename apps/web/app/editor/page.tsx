@@ -70,6 +70,7 @@ import {
 } from '../../lib/mapAppearance';
 import { saveProject, type SavedProject } from '../../lib/projectLibrary';
 import { ColorPicker } from '../../components/ColorPicker';
+import { NoteEditor } from '../../components/NoteEditor';
 import { opaqueHex } from '../../lib/color';
 import { decodeExtras, encodeExtras, type AnnotationExtra } from '../../lib/extras';
 
@@ -252,8 +253,9 @@ export default function Editor() {
     [stops.length, legModes, trackGeometries, routeStatuses],
   );
 
-  /** The compiled scene — recomputed whenever the inputs change. */
-  const project = useMemo<Project | null>(() => {
+  const lastBaseRef = useRef<Project | null>(null);
+  /** The compiled trip, without notes — recomputed whenever the inputs change. */
+  const baseProject = useMemo<Project | null>(() => {
     if (stops.length < 2) return null;
     const out = scaledDims(format, res);
     const compiled = compileTrip('Trip', stops, {
@@ -282,34 +284,6 @@ export default function Editor() {
       titleScrim: titleScrim === DEFAULT_TITLE_SCRIM ? undefined : titleScrim,
       regions,
     });
-    // Annotations are attached after compiling rather than passed in: they
-    // are positioned in absolute coordinates and timed as a fraction of the
-    // finished video, so they need the duration the compiler just produced.
-    const total = compiled.format.durationMs;
-    compiled.annotations = annotations
-      .filter((a) => a.coordinates.length >= (annotationSpec(a.kind)?.points ?? 1))
-      .map((a, i) => ({
-        id: `ann-${i}`,
-        kind: a.kind,
-        coordinates: a.coordinates.map((c) => [...c] as LngLat),
-        color: a.color,
-        opacity: 1,
-        enterMs: Math.round(a.enterAt * total),
-        enterDurationMs: DEFAULT_ANNOTATION.enterDurationMs,
-        exitMs: a.exitAt === null ? null : Math.round(a.exitAt * total),
-        exitDurationMs: DEFAULT_ANNOTATION.exitDurationMs,
-        text: a.text,
-        fontSize: a.fontSize,
-        haloColor: DEFAULT_ANNOTATION.haloColor,
-        imageUrl: a.imageUrl,
-        sizePx: a.sizePx,
-        widthPx: a.widthPx,
-        // The fill takes the hue only; its own slider sets how see-through
-        // it is, so a translucent outline doesn't also thin the fill.
-        fillColor: opaqueHex(a.color),
-        fillOpacity: a.fillOpacity,
-        dashed: a.dashed,
-      })) as Annotation[];
     if (audio) compiled.audio = audio.track;
     return compiled;
   }, [
@@ -330,11 +304,53 @@ export default function Editor() {
     pin,
     pinOverrides,
     regions,
-    annotations,
     routeColor,
     titleColor,
     titleScrim,
   ]);
+
+  /**
+   * The compiled scene: the trip plus its notes. Notes are attached after
+   * compiling rather than passed in: they are positioned in absolute
+   * coordinates and timed as a fraction of the finished video, so they need
+   * the duration the compiler produced. Kept as a separate step so dragging a
+   * note doesn't recompile the trip or rebuild the map's layers.
+   */
+  const project = useMemo<Project | null>(() => {
+    if (!baseProject) return null;
+    const compiled: Project = { ...baseProject };
+    const total = compiled.format.durationMs;
+    // Ids follow the note's place in the list (not in the filtered list), so
+    // the note editor can find each one's state in a frame.
+    compiled.annotations = annotations
+      .map((a, i) => ({ a, i }))
+      .filter(({ a }) => a.coordinates.length >= (annotationSpec(a.kind)?.points ?? 1))
+      .map(({ a, i }) => ({
+        id: `ann-${i}`,
+        rotation: a.rotation ?? 0,
+        closed: a.closed ?? false,
+        kind: a.kind,
+        coordinates: a.coordinates.map((c) => [...c] as LngLat),
+        color: a.color,
+        opacity: 1,
+        enterMs: Math.round(a.enterAt * total),
+        enterDurationMs: DEFAULT_ANNOTATION.enterDurationMs,
+        exitMs: a.exitAt === null ? null : Math.round(a.exitAt * total),
+        exitDurationMs: DEFAULT_ANNOTATION.exitDurationMs,
+        text: a.text,
+        fontSize: a.fontSize,
+        haloColor: DEFAULT_ANNOTATION.haloColor,
+        imageUrl: a.imageUrl,
+        sizePx: a.sizePx,
+        widthPx: a.widthPx,
+        // The fill takes the hue only; its own slider sets how see-through
+        // it is, so a translucent outline doesn't also thin the fill.
+        fillColor: opaqueHex(a.fillColor ?? a.color),
+        fillOpacity: a.fillOpacity,
+        dashed: a.dashed,
+      })) as Annotation[];
+    return compiled;
+  }, [baseProject, annotations]);
 
   /**
    * What automatic framing would choose for each stop — shown as the
@@ -592,6 +608,20 @@ export default function Editor() {
     const map = mapRef.current;
     if (!map) return;
 
+    // Only the notes changed (a drag, a colour, a new text): hand them to the
+    // layers already on the map and redraw this frame.
+    if (
+      baseProject === lastBaseRef.current &&
+      applierRef.current &&
+      map.isStyleLoaded() &&
+      applierRef.current.swapAnnotations(project)
+    ) {
+      const t = Math.min(playheadRef.current, project.format.durationMs);
+      applierRef.current.apply(sceneAt(project, t));
+      return;
+    }
+    lastBaseRef.current = baseProject;
+
     playingRef.current = false;
     setPlaying(false);
     // Clamp, don't reset. This effect fires on EVERY recompile, and since
@@ -627,7 +657,7 @@ export default function Editor() {
       cancelled = true;
       map.off('idle', applyChange);
     };
-  }, [project, booted, rebuildLayers]);
+  }, [project, baseProject, booted, rebuildLayers]);
 
   /**
    * Appearance is applied imperatively rather than through the project,
@@ -967,6 +997,7 @@ export default function Editor() {
     const coords = [...target.coordinates, coordinate].slice(-needed);
     setAnnotations(annotations.map((a, i) => (i === placing ? { ...target, coordinates: coords } : a)));
     if (coords.length >= needed) {
+      setSelectedAnnotation(placing);
       setPlacing(null);
       setDraft(null);
       // Repaint the frame being drawn on, now with the finished shape.
@@ -1017,6 +1048,7 @@ export default function Editor() {
       const start = toLngLat(p.x, p.y);
       if (!start) return;
       setAnnotations(annotations.map((a, i) => (i === placing ? { ...target, coordinates: [start, end] } : a)));
+      setSelectedAnnotation(placing);
       setPlacing(null);
       setDraft(null);
       setTimeout(() => seek(playheadRef.current), 60);
@@ -1024,6 +1056,31 @@ export default function Editor() {
     }
     addPoint(end);
   };
+
+  // ---- editing notes on the map ----
+  const updateNote = useCallback(
+    (i: number, patch: Partial<AnnotationSetting>) =>
+      setAnnotations((prev) => prev.map((a, j) => (j === i ? { ...a, ...patch } : a))),
+    [],
+  );
+  // The frame on screen, so the editor only offers notes you can see.
+  const noteFrame = useMemo(
+    () => (project && annotations.length && !playing ? sceneAt(project, Math.min(playheadMs, project.format.durationMs)) : null),
+    [project, playheadMs, annotations.length, playing],
+  );
+  const [imageAspects, setImageAspects] = useState<Record<string, number>>({});
+  const imageAspect = useCallback(
+    (url: string) => {
+      if (!url) return 1;
+      const known = imageAspects[url];
+      if (known) return known;
+      const img = new Image();
+      img.onload = () => setImageAspects((m) => ({ ...m, [url]: img.naturalHeight / Math.max(1, img.naturalWidth) || 1 }));
+      img.src = url;
+      return 1;
+    },
+    [imageAspects],
+  );
 
   /**
    * Render the video. The Export button calls it with no argument and uses
@@ -2197,6 +2254,25 @@ export default function Editor() {
           >
             {!project ? 'Add at least two stops to build an animation.' : 'Loading style…'}
           </div>
+        )}
+        {placing === null && !playing && !exporting && project && mapRef.current && annotations.length > 0 && (
+          <NoteEditor
+            map={mapRef.current}
+            scale={scale}
+            annotations={annotations}
+            visible={(i) => i === selectedAnnotation || (noteFrame?.annotations[`ann-${i}`]?.opacity ?? 0) > 0.02}
+            selected={selectedAnnotation}
+            onSelect={(i) => {
+              setSelectedAnnotation(i);
+              if (i !== null) setActivePanel('annotate');
+            }}
+            onChange={updateNote}
+            onDelete={(i) => {
+              setAnnotations((prev) => prev.filter((_, j) => j !== i));
+              setSelectedAnnotation(null);
+            }}
+            imageAspect={imageAspect}
+          />
         )}
         {placing !== null && (
           <div

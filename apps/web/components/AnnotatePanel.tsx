@@ -24,6 +24,12 @@ export interface AnnotationSetting {
   widthPx: number;
   fillOpacity: number;
   dashed: boolean;
+  /** Degrees clockwise. Boxes, text and images only. */
+  rotation?: number;
+  /** Fill colour for boxes, circles and closed paths; defaults to the outline's hue. */
+  fillColor?: string;
+  /** A drawn path joined back to its start, so it can be filled. */
+  closed?: boolean;
   /** Fraction of the video at which it appears / starts leaving. */
   enterAt: number;
   exitAt: number | null;
@@ -138,6 +144,13 @@ export function AnnotatePanel({
         <p style={{ fontSize: 10, opacity: 0.4, margin: '8px 0 0' }}>
           Text, arrows and shapes pinned to real coordinates — they move with
           the map and fade in when you choose.
+        </p>
+      )}
+
+      {annotations.length > 0 && placing === null && (
+        <p data-testid="annotate-edit-hint" style={{ fontSize: 10, opacity: 0.5, margin: '8px 0 0', lineHeight: 1.45 }}>
+          Click a note on the map to select it. Drag it to move, pull a handle to resize, or use the round handle to
+          turn it (Shift snaps to 15°). Arrow keys nudge, Delete removes, Esc lets go.
         </p>
       )}
 

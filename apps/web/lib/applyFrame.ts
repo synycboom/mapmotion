@@ -231,6 +231,27 @@ export class FrameApplier {
       .map((a) => ({ id: annotationImageId(a.id, a.imageUrl), url: a.imageUrl }));
   }
 
+  /**
+   * Take a project whose only change is its notes, without tearing the
+   * layers down. Moving a note by dragging calls this on every pointer move,
+   * and a full rebuild there would make the whole map flicker. Returns false
+   * when a rebuild is needed after all (notes added to or removed from an
+   * empty list, or a new picture to load).
+   */
+  swapAnnotations(next: Project): boolean {
+    const had = (this.project.annotations?.length ?? 0) > 0;
+    const has = (next.annotations?.length ?? 0) > 0;
+    if (had !== has) return false;
+    const ids = (p: Project) =>
+      (p.annotations ?? [])
+        .filter((a): a is Extract<typeof a, { kind: 'image' }> => a.kind === 'image' && !!a.imageUrl)
+        .map((a) => annotationImageId(a.id, a.imageUrl))
+        .join('|');
+    if (ids(next) !== ids(this.project)) return false;
+    this.project = next;
+    return true;
+  }
+
   async ensureIcons(): Promise<void> {
     await Promise.all([
       ensureVehicleIcons(this.map, this.vehiclePairs()),
