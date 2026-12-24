@@ -267,7 +267,16 @@ describe('compileTrip camera options', () => {
     const last = p.camera[p.camera.length - 1]!;
     const arrival = p.camera[p.camera.length - 2]!;
     expect(last.tMs).toBeGreaterThan(arrival.tMs);
-    expect(last.camera.bearing).toBeCloseTo(90, 6);
+    // The turn carries on through the flight instead of turning back:
+    // it arrives still facing 90 and turns on to 180 at the last stop.
+    expect(arrival.camera.bearing).toBeCloseTo(90, 6);
+    expect(last.camera.bearing).toBeCloseTo(180, 6);
+  });
+
+  it('with no orbit and a fixed rotation, the camera never turns', () => {
+    const p = compileTrip('t', [PAR, LYO, PAR], { format: fmt, orbitDeg: 0, bearingMode: 'fixed' });
+    expect(p.camera.every((k) => k.camera.bearing === 0)).toBe(true);
+    for (let t = 0; t <= p.format.durationMs; t += 100) expect(cameraAt(p, t).bearing).toBe(0);
   });
 
   it('the orbit actually moves the camera between those keyframes', () => {

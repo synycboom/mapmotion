@@ -38,11 +38,39 @@ export function slerp(a: LngLat, b: LngLat, t: number): LngLat {
   return [lng, lat];
 }
 
-/** Great-circle arc between two points, as `segments + 1` coordinates. */
+/**
+ * Great-circle arc between two points, as `segments + 1` coordinates.
+ *
+ * Longitudes are continuous: an arc that crosses the antimeridian (Tokyo to
+ * San Francisco) keeps going past 180 instead of jumping to -180, because a
+ * line string drawn through that jump runs back across the whole map. The
+ * first point keeps `a`'s longitude; the last may differ from `b`'s by 360,
+ * which is the same place. Map renderers draw such lines on the next copy of
+ * the world, where they join up.
+ */
 export function greatCircleArc(a: LngLat, b: LngLat, segments = 64): LngLat[] {
   const out: LngLat[] = [];
-  for (let i = 0; i <= segments; i++) out.push(slerp(a, b, i / segments));
+  let prev = a[0];
+  for (let i = 0; i <= segments; i++) {
+    const p = i === 0 ? ([a[0], a[1]] as LngLat) : slerp(a, b, i / segments);
+    p[0] = unwrapLng(p[0], prev);
+    prev = p[0];
+    out.push(p);
+  }
   return out;
+}
+
+/** `lng` moved by whole turns to within 180 degrees of `ref`. */
+export function unwrapLng(lng: number, ref: number): number {
+  let x = lng;
+  while (x - ref > 180) x -= 360;
+  while (x - ref < -180) x += 360;
+  return x;
+}
+
+/** A longitude in [-180, 180). */
+export function wrapLng(lng: number): number {
+  return ((((lng + 180) % 360) + 360) % 360) - 180;
 }
 
 /** Cumulative distances (meters) along a line; out[0] = 0. */

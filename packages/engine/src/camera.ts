@@ -1,4 +1,5 @@
 import type { CameraState, LngLat } from './types';
+import { unwrapLng, wrapLng } from './geo';
 
 /**
  * Zoom-aware camera flight interpolation — van Wijk & Nuij (2003),
@@ -60,8 +61,11 @@ export function flyInterpolate(
 
   // Work in world pixel coords scaled to the START zoom.
   const startScale = Math.pow(2, from.zoom);
+  // Fly the short way round: Tokyo to San Francisco crosses the Pacific, not
+  // Asia, Europe and the Atlantic. project() is linear in longitude, so a
+  // longitude past 180 is simply further east.
   const p0raw = project(from.center);
-  const p1raw = project(to.center);
+  const p1raw = project([unwrapLng(to.center[0], from.center[0]), to.center[1]]);
   const p0: [number, number] = [p0raw[0] * startScale, p0raw[1] * startScale];
   const p1: [number, number] = [p1raw[0] * startScale, p1raw[1] * startScale];
 
@@ -113,8 +117,9 @@ export function flyInterpolate(
   const cx = lerp(p0[0], p1[0], frac) / startScale;
   const cy = lerp(p0[1], p1[1], frac) / startScale;
 
+  const center = unproject([cx, cy]);
   return {
-    center: unproject([cx, cy]),
+    center: [wrapLng(center[0]), center[1]],
     zoom,
     bearing: lerpBearing(from.bearing, to.bearing, t),
     pitch: lerp(from.pitch, to.pitch, t),

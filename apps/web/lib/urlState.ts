@@ -181,7 +181,9 @@ export function encodeState(s: UrlState): string {
   if (Math.abs(c.arc - DEFAULT_CAMERA.arc) > 1e-6) params.set('arc', c.arc.toFixed(2));
   if (c.bearingMode !== 'fixed') params.set('bm', c.bearingMode);
   if (c.bearing !== 0) params.set('brg', String(Math.round(c.bearing)));
-  if (c.orbit !== 0) params.set('orb', String(Math.round(c.orbit)));
+  // Compared with the default, not 0: a missing orb reads back as the
+  // default 12°, so an orbit turned off has to be written as orb=0.
+  if (Math.round(c.orbit) !== DEFAULT_CAMERA.orbit) params.set('orb', String(Math.round(c.orbit)));
   if (c.easing !== DEFAULT_CAMERA.easing) params.set('ez', EASING_CODES[c.easing]);
   // Per-stop zooms are only worth the URL bytes when at least one is set.
   const zooms = c.stopZooms.slice(0, s.stops.length);

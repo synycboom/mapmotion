@@ -225,6 +225,10 @@ export function compileTrip(
   const markers: Project['markers'] = [];
 
   let t = 0;
+  // How far the orbits so far have turned the camera. Each stop's turn
+  // carries on into the next leg instead of turning back during the flight,
+  // which read as the camera rocking back and forth at every pin.
+  let spin = 0;
 
   const dwellFor = (i: number) => {
     const override = opts.stopDwells?.[i];
@@ -275,7 +279,7 @@ export function compileTrip(
       camera: cam(
         from.coordinate,
         zoomFor(i - 1),
-        bearingFor(i - 1, 'depart') + orbitFor(i - 1),
+        bearingFor(i - 1, 'depart') + spin + orbitFor(i - 1),
         pitchFor(i - 1),
       ),
       // A dwell is a rotation in place. 'glide' hands the orbit's speed
@@ -303,9 +307,10 @@ export function compileTrip(
     });
 
     t += legMs;
+    spin += orbitFor(i - 1);
     camera.push({
       tMs: t,
-      camera: cam(to.coordinate, zoomFor(i), bearingFor(i, 'arrive'), pitchFor(i)),
+      camera: cam(to.coordinate, zoomFor(i), bearingFor(i, 'arrive') + spin, pitchFor(i)),
       easing: easingFor(legIndex),
       rho: arc,
     });
@@ -322,7 +327,7 @@ export function compileTrip(
     camera: cam(
       stops[lastIndex]!.coordinate,
       zoomFor(lastIndex),
-      bearingFor(lastIndex, 'arrive') + orbitFor(lastIndex),
+      bearingFor(lastIndex, 'arrive') + spin + orbitFor(lastIndex),
       pitchFor(lastIndex),
     ),
     // Also 'glide' — being the last keyframe, it resolves to a full stop, so

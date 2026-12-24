@@ -95,6 +95,7 @@ import {
 
 /** localStorage key for the visitor's "review the Director's changes" switch. */
 const REVIEW_KEY = 'mapmotion.director.review';
+import { tilesForPlayback, warmSources, warmTiles } from '../../lib/tileWarm';
 import { DirectorDock } from '../../components/DirectorDock';
 
 declare global {
@@ -186,6 +187,8 @@ export default function Editor() {
   const [annotations, setAnnotations] = useState<AnnotationSetting[]>([]);
   /** Index of the annotation currently collecting map clicks, or null. */
   const [placing, setPlacing] = useState<number | null>(null);
+  /** The outline of a shape being drawn, in overlay pixels. */
+  const [draft, setDraft] = useState<{ from: [number, number]; to: [number, number] } | null>(null);
   const [selectedAnnotation, setSelectedAnnotation] = useState<number | null>(null);
   /** Lets the map's style.load handler reach the latest appearance. */
   const applyAppearanceRef = useRef<(() => void) | null>(null);
@@ -331,6 +334,24 @@ export default function Editor() {
     window.__mmProject = project ?? undefined;
   }, [project]);
 
+  // Fetch the tiles playback will need while the visitor is still editing, so
+  // the first play doesn't outrun them (lib/tileWarm.ts).
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!ready || !project || !map || exporting || styleLoading) return;
+    const abort = new AbortController();
+    const timer = window.setTimeout(() => {
+      const sources = warmSources(map as never);
+      if (!sources.length) return;
+      const urls = tilesForPlayback(project, sources, [project.format.width, project.format.height]);
+      void warmTiles(urls, abort.signal);
+    }, 800);
+    return () => {
+      window.clearTimeout(timer);
+      abort.abort();
+    };
+  }, [project, ready, styleLoading, exporting]);
+
   // ---- boot: read URL state, then create the map with a resolved style ----
   useEffect(() => {
     let disposed = false;
@@ -411,6 +432,12 @@ export default function Editor() {
         attributionControl: false,
         pixelRatio: 1,
         fadeDuration: 0,
+        // The fly-through zooms all the time. By default MapLibre cancels the
+        // tiles of the zoom it is leaving, so during playback they never
+        // arrive and the map flashes its bare background. Keep them loading,
+        // and keep more of them, so a replay draws from memory.
+        cancelPendingTileRequestsWhileZooming: false,
+        maxTileCacheSize: 1500,
         // The exporter reads this canvas back with drawImage() after awaiting
         // a settle, which is a different task from the one that rendered it.
         // Without this the contents of the drawing buffer at that point are
@@ -827,11 +854,21 @@ export default function Editor() {
    * click itself, which keeps the map inert and still gives us coordinates.
    */
   const startPlacing = (kind: AnnotationKind) => {
-    const next = [...annotations, newAnnotation(kind)];
+    // Draw on a still frame: a playing preview moves the map under the pen.
+    if (playingRef.current) togglePlay();
+    const dur = projectRef.current?.format.durationMs ?? 0;
+    const created = newAnnotation(kind);
+    // Appear at the frame being drawn on, fully faded in, rather than at the
+    // start of the video, where the camera is somewhere else.
+    if (dur > 0) {
+      created.enterAt = Math.max(0, (playheadRef.current - DEFAULT_ANNOTATION.enterDurationMs) / dur);
+    }
+    const next = [...annotations, created];
     setAnnotations(next);
     setPlacing(next.length - 1);
     setSelectedAnnotation(next.length - 1);
     setActivePanel('annotate');
+    setDraft(null);
     trackOnce('annotation_added', { kind });
   };
 
@@ -845,38 +882,102 @@ export default function Editor() {
       ),
     );
     setPlacing(null);
+    setDraft(null);
   };
 
-  const placeAt = (clientX: number, clientY: number) => {
+  // Esc stops placing, as the hint over the map says. Subscribed once per
+  // placing, through a ref: the panel's own Esc handler re-renders the page
+  // mid-event, and a listener re-added on every render would be removed
+  // before the browser got to it.
+  const cancelPlacingRef = useRef(cancelPlacing);
+  cancelPlacingRef.current = cancelPlacing;
+  useEffect(() => {
+    if (placing === null) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') cancelPlacingRef.current();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [placing]);
+
+  /** A screen point in the overlay to a map coordinate. */
+  const toLngLat = (clientX: number, clientY: number): LngLat | null => {
     const map = mapRef.current;
     const frame = containerRef.current;
-    if (map == null || frame == null || placing === null) return;
-
+    if (map == null || frame == null) return null;
     const rect = frame.getBoundingClientRect();
     // The preview is CSS-scaled, so screen pixels have to be divided back out
     // before unproject sees them — otherwise every placement lands short of
     // the cursor by a factor of the zoom-to-fit.
-    const x = (clientX - rect.left) / scale;
-    const y = (clientY - rect.top) / scale;
-    const at = map.unproject([x, y]);
-    const coordinate: LngLat = [at.lng, at.lat];
+    const at = map.unproject([(clientX - rect.left) / scale, (clientY - rect.top) / scale]);
+    return [at.lng, at.lat];
+  };
 
-    setAnnotations((prev) => {
-      const next = [...prev];
-      const target = next[placing];
-      if (!target) return prev;
-      const needed = annotationSpec(target.kind)?.points ?? 1;
-      const coords = [...target.coordinates, coordinate].slice(-needed);
-      next[placing] = { ...target, coordinates: coords };
-      if (coords.length >= needed) {
-        // Done. Show it: an annotation entering at 0 is invisible at playhead
-        // 0, so the click would otherwise appear to do nothing.
-        setPlacing(null);
-        const dur = projectRef.current?.format.durationMs ?? 0;
-        setTimeout(() => seek(Math.min(dur, target.enterAt * dur + 700)), 120);
-      }
-      return next;
-    });
+  /** Add one point to the annotation being placed; finish it when it has all its points. */
+  const addPoint = (coordinate: LngLat) => {
+    if (placing === null) return;
+    const target = annotations[placing];
+    if (!target) return;
+    const needed = annotationSpec(target.kind)?.points ?? 1;
+    const coords = [...target.coordinates, coordinate].slice(-needed);
+    setAnnotations(annotations.map((a, i) => (i === placing ? { ...target, coordinates: coords } : a)));
+    if (coords.length >= needed) {
+      setPlacing(null);
+      setDraft(null);
+      // Repaint the frame being drawn on, now with the finished shape.
+      setTimeout(() => seek(playheadRef.current), 60);
+    }
+  };
+
+  // Drawing a two-point shape: press, drag, release. A click without a drag
+  // places one point at a time instead, and the outline follows the pointer
+  // to the second one. Pointer events cover mouse, trackpad, pen and touch.
+  const DRAG_PX = 6;
+  const pointerRef = useRef<{ id: number; x: number; y: number; moved: boolean } | null>(null);
+  const overlayPoint = (e: React.PointerEvent<HTMLDivElement>): [number, number] => {
+    const r = e.currentTarget.getBoundingClientRect();
+    return [e.clientX - r.left, e.clientY - r.top];
+  };
+  const onPlacePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (placing === null || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    e.preventDefault();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    pointerRef.current = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false };
+    const target = annotations[placing];
+    const needed = target ? (annotationSpec(target.kind)?.points ?? 1) : 1;
+    if (needed === 2) {
+      const at = overlayPoint(e);
+      // The first point is wherever this press starts, unless an earlier
+      // click already set it.
+      setDraft((d) => (d && target && target.coordinates.length === 1 ? { ...d, to: at } : { from: at, to: at }));
+    }
+  };
+  const onPlacePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const p = pointerRef.current;
+    if (p && p.id === e.pointerId && Math.hypot(e.clientX - p.x, e.clientY - p.y) > DRAG_PX) p.moved = true;
+    const at = overlayPoint(e);
+    setDraft((d) => (d ? { ...d, to: at } : d));
+  };
+  const onPlacePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    const p = pointerRef.current;
+    pointerRef.current = null;
+    if (!p || p.id !== e.pointerId || placing === null) return;
+    const target = annotations[placing];
+    if (!target) return;
+    const needed = annotationSpec(target.kind)?.points ?? 1;
+    const end = toLngLat(e.clientX, e.clientY);
+    if (!end) return;
+    if (needed === 2 && p.moved && target.coordinates.length === 0) {
+      // A drag: both points at once.
+      const start = toLngLat(p.x, p.y);
+      if (!start) return;
+      setAnnotations(annotations.map((a, i) => (i === placing ? { ...target, coordinates: [start, end] } : a)));
+      setPlacing(null);
+      setDraft(null);
+      setTimeout(() => seek(playheadRef.current), 60);
+      return;
+    }
+    addPoint(end);
   };
 
   /**
@@ -2006,7 +2107,12 @@ export default function Editor() {
         {placing !== null && (
           <div
             data-testid="placement-overlay"
-            onClick={(e) => placeAt(e.clientX, e.clientY)}
+            onPointerDown={onPlacePointerDown}
+            onPointerMove={onPlacePointerMove}
+            onPointerUp={onPlacePointerUp}
+            onPointerCancel={() => {
+              pointerRef.current = null;
+            }}
             style={{
               position: 'absolute',
               inset: 0,
@@ -2015,8 +2121,34 @@ export default function Editor() {
               // changing what the map looks like while you aim.
               background: 'rgba(232,89,12,0.06)',
               zIndex: 3,
+              // Touch drags draw instead of scrolling the page.
+              touchAction: 'none',
+              userSelect: 'none',
             }}
-          />
+          >
+            {draft && annotations[placing] && (
+              <DraftShape kind={annotations[placing]!.kind} from={draft.from} to={draft.to} color={annotations[placing]!.color} />
+            )}
+            <div
+              style={{
+                position: 'absolute',
+                left: 8,
+                top: 8,
+                padding: '4px 8px',
+                borderRadius: 6,
+                background: 'rgba(9,15,26,0.8)',
+                fontSize: 12,
+                pointerEvents: 'none',
+              }}
+            >
+              {(annotationSpec(annotations[placing]?.kind ?? 'text')?.points ?? 1) === 2
+                ? annotations[placing]?.coordinates.length === 1
+                  ? 'Click where it ends'
+                  : 'Drag to draw, or click the start and then the end'
+                : 'Click where it goes'}
+              {' · Esc to cancel'}
+            </div>
+          </div>
         )}
         {contextLost && (
           <div
@@ -2248,3 +2380,46 @@ const btn: React.CSSProperties = {
   fontSize: 14,
   cursor: 'pointer',
 };
+
+/** The outline of a shape while it is drawn, in screen pixels over the preview. */
+function DraftShape({
+  kind,
+  from,
+  to,
+  color,
+}: {
+  kind: AnnotationKind;
+  from: [number, number];
+  to: [number, number];
+  color: string;
+}) {
+  const [x1, y1] = from;
+  const [x2, y2] = to;
+  const stroke = { stroke: color, strokeWidth: 3, fill: 'none', strokeDasharray: '6 4' } as const;
+  let shape: React.ReactNode = null;
+  if (kind === 'rect') {
+    shape = <rect x={Math.min(x1, x2)} y={Math.min(y1, y2)} width={Math.abs(x2 - x1)} height={Math.abs(y2 - y1)} {...stroke} />;
+  } else if (kind === 'circle') {
+    shape = <circle cx={x1} cy={y1} r={Math.hypot(x2 - x1, y2 - y1)} {...stroke} />;
+  } else if (kind === 'line' || kind === 'arrow') {
+    const a = Math.atan2(y2 - y1, x2 - x1);
+    shape = (
+      <>
+        <line x1={x1} y1={y1} x2={x2} y2={y2} {...stroke} />
+        {kind === 'arrow' && (
+          <polyline
+            points={`${x2 - 14 * Math.cos(a - 0.5)},${y2 - 14 * Math.sin(a - 0.5)} ${x2},${y2} ${x2 - 14 * Math.cos(a + 0.5)},${y2 - 14 * Math.sin(a + 0.5)}`}
+            {...stroke}
+            strokeDasharray="none"
+          />
+        )}
+      </>
+    );
+  }
+  return (
+    <svg data-testid="draft-shape" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', pointerEvents: 'none' }}>
+      <circle cx={x1} cy={y1} r={4} fill={color} />
+      {shape}
+    </svg>
+  );
+}
