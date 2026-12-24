@@ -204,7 +204,10 @@ early === 0 && late > 0
   ? pass(`the fill fades in at its entrance (t=10% → ${early}, t=95% → ${late.toFixed(2)})`)
   : fail('the fill fades in at its entrance', `${early} / ${late}`);
 
-await setRange(page, 'region-0-opacity', 0.8);
+await page.click('[data-testid="region-0-color"]');
+await page.fill('[data-testid="region-0-color-opacity"]', '80');
+await page.keyboard.press('Escape');
+await page.waitForTimeout(500);
 const strong = await opacityAt(0.95);
 Math.abs(strong - 0.8) < 0.05
   ? pass(`the opacity control reaches the paint property (${strong.toFixed(2)})`)

@@ -3,6 +3,8 @@
 import { useEffect, useState } from 'react';
 import { REGION_GROUPS, regionGroup } from '@mapmotion/engine';
 import { countryList, loadCountries } from '../lib/countries';
+import { alphaOf, opaqueHex, withAlpha } from '../lib/color';
+import { ColorPicker } from './ColorPicker';
 
 /** One highlight the user has added. */
 export interface RegionSetting {
@@ -121,7 +123,7 @@ export function RegionPanel({
                   width: 12,
                   height: 12,
                   borderRadius: 3,
-                  background: r.fillColor,
+                  background: withAlpha(r.fillColor, Math.max(0.25, r.fillOpacity)),
                   flexShrink: 0,
                 }}
               />
@@ -139,7 +141,15 @@ export function RegionPanel({
               </button>
             </div>
 
-            <div style={{ display: 'flex', gap: 4, marginTop: 7 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginTop: 7 }}>
+              <ColorPicker
+                testId={`region-${i}-color`}
+                label="Highlight colour and opacity"
+                value={withAlpha(r.fillColor, r.fillOpacity)}
+                disabled={disabled}
+                swatches={SWATCHES}
+                onChange={(c) => update(i, { fillColor: opaqueHex(c), fillOpacity: alphaOf(c) })}
+              />
               {SWATCHES.map((c) => (
                 <button
                   key={c}
@@ -158,18 +168,8 @@ export function RegionPanel({
                   }}
                 />
               ))}
+              <span style={{ marginLeft: 'auto', fontSize: 10, opacity: 0.55 }}>{Math.round(r.fillOpacity * 100)}%</span>
             </div>
-
-            <Slider
-              testId={`region-${i}-opacity`}
-              label={`Fill · ${Math.round(r.fillOpacity * 100)}%`}
-              min={0}
-              max={1}
-              step={0.05}
-              value={r.fillOpacity}
-              disabled={disabled}
-              onChange={(v) => update(i, { fillOpacity: v })}
-            />
             <Slider
               testId={`region-${i}-enter`}
               label={

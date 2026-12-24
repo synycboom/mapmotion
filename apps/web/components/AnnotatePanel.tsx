@@ -1,6 +1,8 @@
 'use client';
 
 import { useRef } from 'react';
+import { alphaOf, opaqueHex, withAlpha } from '../lib/color';
+import { ColorPicker } from './ColorPicker';
 import {
   ANNOTATION_KINDS,
   DEFAULT_ANNOTATION,
@@ -221,19 +223,26 @@ export function AnnotatePanel({
                   </button>
                 )}
 
-                <div style={{ display: 'flex', gap: 4, marginTop: 7 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginTop: 7 }}>
+                  <ColorPicker
+                    testId={`annotate-${i}-color`}
+                    label={a.kind === 'text' ? 'Text colour' : 'Colour'}
+                    value={a.color}
+                    swatches={SWATCHES}
+                    onChange={(color) => update(i, { color })}
+                  />
                   {SWATCHES.map((c) => (
                     <button
                       key={c}
                       data-testid={`annotate-${i}-colour-${c.slice(1)}`}
-                      onClick={() => update(i, { color: c })}
+                      onClick={() => update(i, { color: withAlpha(c, alphaOf(a.color)) })}
                       aria-label={`Colour ${c}`}
                       style={{
                         width: 20,
                         height: 20,
                         borderRadius: 4,
                         background: c,
-                        border: `2px solid ${a.color === c ? '#e6edf5' : 'transparent'}`,
+                        border: `2px solid ${opaqueHex(a.color) === c ? '#e6edf5' : 'transparent'}`,
                         cursor: 'pointer',
                         padding: 0,
                       }}
