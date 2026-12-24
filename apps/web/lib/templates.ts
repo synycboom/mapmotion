@@ -69,7 +69,7 @@ export const TEMPLATES: Template[] = [
   t(
     'city-hops',
     'Europe by rail',
-    'Short hops between European capitals.',
+    'Train hops between European capitals.',
     [
       ['Paris', 2.3522, 48.8566],
       ['Brussels', 4.3517, 50.8503],
@@ -77,7 +77,7 @@ export const TEMPLATES: Template[] = [
       ['Berlin', 13.405, 52.52],
       ['Prague', 14.4378, 50.0755],
     ],
-    { styleId: 'bright', speed: 1.3 },
+    { modes: ['train', 'train', 'train', 'train'], styleId: 'bright', speed: 1.3 },
   ),
   t(
     'vertical-shorts',
