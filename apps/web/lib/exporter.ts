@@ -7,6 +7,7 @@ import { Muxer as Mp4Muxer, ArrayBufferTarget as Mp4Target } from 'mp4-muxer';
 import { Muxer as WebmMuxer, ArrayBufferTarget as WebmTarget } from 'webm-muxer';
 import { planarFrom, renderExportAudio, type AudioSource } from './audioSource';
 import { GIFEncoder, quantize, applyPalette } from 'gifenc';
+import { drawCredit, type CreditMode } from './drawCredit';
 
 export type ExportFormat = 'video' | 'gif';
 
@@ -54,6 +55,8 @@ export interface ExportOptions {
   watermark?: string;
   /** Attribution line composited into every frame (OSM license requires it). */
   attribution?: string;
+  /** Where the attribution goes: a small line on the map, the closing frames, or nowhere. */
+  credit?: CreditMode;
   /**
    * Green-screen export: the basemap is left out and everything else is
    * drawn over this solid colour (`#rrggbb`), for keying out in CapCut or
@@ -239,7 +242,7 @@ export async function exportVideo(
     if (!(await settle(map, settleCapMs))) incompleteFrames++;
 
     // Same title function the preview uses, so titles land identically.
-    composite(ctx, map, mapCanvas, frame, tMs, project.format.width, width, height, opts);
+    composite(ctx, map, mapCanvas, frame, tMs, project.format.width, width, height, { ...opts, durationMs: project.format.durationMs });
 
     const videoFrame = new VideoFrame(canvas, {
       timestamp: Math.round((i * 1e6) / fps),
@@ -512,7 +515,7 @@ function composite(
   mapCssWidth: number,
   width: number,
   height: number,
-  opts: ExportOptions,
+  opts: ExportOptions & { durationMs?: number },
 ): void {
   const titles = frame.titles;
   const box = opts.frame?.inset
@@ -527,7 +530,8 @@ function composite(
     ctx.drawImage(mapCanvas, 0, 0, width, height);
     opts.overlay?.(ctx, frame, tMs, width, height, place, box);
     drawTitles(ctx, titles, width, height);
-    drawOverlays(ctx, width, height, opts.watermark, opts.attribution);
+    drawOverlays(ctx, width, height, opts.watermark);
+    drawCredit(ctx, opts.attribution, { mode: opts.credit ?? 'corner', width, height, tMs, durationMs: opts.durationMs });
     return;
   }
   ctx.clearRect(0, 0, width, height);
@@ -550,17 +554,15 @@ function composite(
   }
   opts.overlay?.(ctx, frame, tMs, width, height, place, box);
   drawTitles(ctx, titles, width, height, { scrim: false });
-  if (opts.attribution) {
-    if (inset) {
-      // The map's credit sits inside the map's box.
-      ctx.save();
-      ctx.translate(inset.x + inset.radius * 0.4, inset.y - inset.radius * 0.2);
-      drawOverlays(ctx, inset.w, inset.h, undefined, opts.attribution);
-      ctx.restore();
-    } else {
-      drawOverlays(ctx, width, height, undefined, opts.attribution);
-    }
-  }
+  // On a card the credit sits inside the map's box, clear of the rounded corner.
+  drawCredit(ctx, opts.attribution, {
+    mode: opts.credit ?? 'corner',
+    width,
+    height,
+    box: inset ? { x: inset.x + inset.radius * 0.35, y: inset.y, w: inset.w - inset.radius * 0.7, h: inset.h - inset.radius * 0.15 } : null,
+    tMs,
+    durationMs: opts.durationMs,
+  });
   keyOntoChroma(ctx, width, height, opts.chroma);
 }
 
@@ -616,21 +618,10 @@ function drawOverlays(
   width: number,
   height: number,
   watermark?: string,
-  attribution?: string,
 ) {
   const pad = Math.round(width * 0.012);
   ctx.save();
-  // Attribution (kept on all tiers — data licensing).
-  ctx.font = `${Math.max(11, Math.round(width / 160))}px sans-serif`;
   ctx.textBaseline = 'bottom';
-  ctx.textAlign = 'left';
-  const attr = attribution ?? 'Data: Natural Earth';
-  const y = height - pad;
-  ctx.strokeStyle = 'rgba(0,0,0,0.35)';
-  ctx.lineWidth = 3;
-  ctx.strokeText(attr, pad, y);
-  ctx.fillStyle = 'rgba(255,255,255,0.8)';
-  ctx.fillText(attr, pad, y);
 
   if (watermark) {
     ctx.textAlign = 'right';
@@ -694,7 +685,7 @@ async function exportGif(
     applier.apply(frame);
     if (!(await settle(map, settleCapMs))) incompleteFrames++;
 
-    composite(ctx, map, mapCanvas, frame, tMs, project.format.width, width, height, opts);
+    composite(ctx, map, mapCanvas, frame, tMs, project.format.width, width, height, { ...opts, durationMs: project.format.durationMs });
 
     const { data } = ctx.getImageData(0, 0, width, height);
     // Per-frame palette: maps change colour a lot across a fly-through, and

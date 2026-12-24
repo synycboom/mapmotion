@@ -114,6 +114,7 @@ import {
 /** localStorage key for the visitor's "review the Director's changes" switch. */
 const REVIEW_KEY = 'mapmotion.director.review';
 import { tilesForPlayback, warmSources, warmTiles } from '../../lib/tileWarm';
+import { CREDIT_FOR_DESCRIPTION, drawCredit, isCreditMode, type CreditMode } from '../../lib/drawCredit';
 import { DirectorDock } from '../../components/DirectorDock';
 
 declare global {
@@ -185,6 +186,9 @@ export default function Editor() {
   extrasRef.current = extras;
   /** Corner map: which corner, or null for the full frame. */
   const [pip, setPip] = useState<Corner | null>(null);
+  const [credit, setCredit] = useState<CreditMode>('corner');
+  const creditRef = useRef<CreditMode>('corner');
+  creditRef.current = credit;
   // A corner map always sits on a key colour; green unless blue is chosen.
   const keyName: Backdrop = pip && backdrop === 'map' ? 'green' : backdrop;
   const backdropRef = useRef<Backdrop>('map');
@@ -274,6 +278,22 @@ export default function Editor() {
   frameDimsRef.current = frameDims;
   const insetRef = useRef<{ x: number; y: number; w: number; h: number } | null>(null);
   insetRef.current = inset ? { x: inset.x, y: inset.y, w: inset.w, h: inset.h } : null;
+  // The credit's box on a card: inside the map, clear of the rounded corners.
+  // The exporter uses the same numbers.
+  const creditBoxRef = useRef<{ x: number; y: number; w: number; h: number } | null>(null);
+  creditBoxRef.current = inset
+    ? { x: inset.x + inset.radius * 0.35, y: inset.y, w: inset.w - inset.radius * 0.7, h: inset.h - inset.radius * 0.15 }
+    : null;
+  // On a full-frame key colour the basemap isn't in the video, so its credit
+  // goes; road routes still credit the OpenStreetMap data.
+  const creditText =
+    keyName !== 'map' && !inset
+      ? legModes.some((m) => ROAD_MODES.has(m))
+        ? 'Routes © OpenStreetMap contributors'
+        : undefined
+      : styleRef.current.attribution;
+  const creditTextRef = useRef<string | undefined>(undefined);
+  creditTextRef.current = creditText;
   const fitDims = frameDims;
   // Stacked, the preview gets half the screen and the controls scroll under
   // it. Side by side, it gets the window minus the transport row.
@@ -496,6 +516,8 @@ export default function Editor() {
     if (bgParam === 'green' || bgParam === 'blue') setBackdrop(bgParam);
     const pipParam = params.get('pip');
     if (isCorner(pipParam)) setPip(pipParam);
+    const crParam = params.get('cr');
+    if (isCreditMode(crParam)) setCredit(crParam);
     if (params.get('q') === '1080') setQuality('1080');
     if (params.get('fps') === '60') setFps(60);
     if (params.get('br') === 'high') setBitrate('high');
@@ -790,7 +812,7 @@ export default function Editor() {
   useEffect(() => {
     if (booted) seek(playheadRef.current);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [backdrop, pip, extras.counter, extras.counterCorner, extras.units]);
+  }, [backdrop, pip, credit, styleId, extras.counter, extras.counterCorner, extras.units]);
 
   // ---- keep the URL in sync so the map is shareable ----
   useEffect(() => {
@@ -818,6 +840,7 @@ export default function Editor() {
     if (x) qs.set('x', x);
     if (backdrop !== 'map') qs.set('bg', backdrop);
     if (pip) qs.set('pip', pip);
+    if (credit !== 'corner') qs.set('cr', credit);
     if (quality !== '720') qs.set('q', quality);
     if (fps !== 30) qs.set('fps', String(fps));
     if (bitrate !== 'standard') qs.set('br', bitrate);
@@ -830,7 +853,7 @@ export default function Editor() {
     }
     window.history.replaceState(null, '', `?${qs}`);
     setCopied(false);
-  }, [stops, legModes, appearance, camera, format, styleId, speed, res, booted, backdrop, pip, quality, fps, bitrate, extras, stopDwells, legDurations, routeColor, titleColor, titleScrim, pin, title, subtitle, outro, regions, annotations]);
+  }, [stops, legModes, appearance, camera, format, styleId, speed, res, booted, backdrop, pip, credit, quality, fps, bitrate, extras, stopDwells, legDurations, routeColor, titleColor, titleScrim, pin, title, subtitle, outro, regions, annotations]);
 
 
   const runAutotest = async (map: maplibregl.Map) => {
@@ -942,6 +965,14 @@ export default function Editor() {
       );
     }
     drawTitles(ctx, titles, w, h, { scrim: backdropRef.current === 'map' });
+    drawCredit(ctx, creditTextRef.current, {
+      mode: creditRef.current,
+      width: w,
+      height: h,
+      box: creditBoxRef.current,
+      tMs,
+      durationMs: proj?.format.durationMs,
+    });
   };
 
   const togglePlay = () => {
@@ -1325,11 +1356,8 @@ export default function Editor() {
         watermark: 'MAPMOTION',
         // On a green screen the basemap isn't in the video, so its credit
         // goes too; road routes still credit the OpenStreetMap data.
-        attribution: keyColour && !inset
-          ? legModes.some((m) => ROAD_MODES.has(m))
-            ? 'Routes © OpenStreetMap contributors'
-            : undefined
-          : s.attribution,
+        attribution: creditText,
+        credit,
         chroma: keyColour,
         bitrate,
         frame: inset ? { width: frameDims.width, height: frameDims.height, inset } : undefined,
@@ -1569,6 +1597,7 @@ export default function Editor() {
       titleScrim,
       backdrop,
       pip,
+      credit,
       quality,
       fps,
       bitrate,
@@ -1600,6 +1629,7 @@ export default function Editor() {
     setRouteColor(p.routeColor ?? DEFAULT_ROUTE_COLOR);
     setBackdrop(p.backdrop ?? 'map');
     setPip(p.pip ?? null);
+    setCredit(p.credit ?? 'corner');
     setQuality(p.quality ?? '720');
     setExtras({ ...DEFAULT_EXTRAS, ...(p.travel ?? {}) });
     setFps(p.fps ?? 30);
@@ -2441,6 +2471,48 @@ export default function Editor() {
       hint: 'Format, speed and saved projects',
       content: (
         <>
+          <div data-testid="credit-panel" style={{ marginBottom: 14 }}>
+            <Label>Map credit</Label>
+            <div style={{ display: 'flex', gap: 6 }}>
+              {([
+                ['corner', 'Small on map'],
+                ['end', 'At the end'],
+                ['off', 'Off'],
+              ] as const).map(([m, label]) => (
+                <button
+                  key={m}
+                  data-testid={`credit-${m}`}
+                  aria-pressed={credit === m}
+                  disabled={exporting}
+                  onClick={() => setCredit(m)}
+                  style={{ ...btn, flex: 1, padding: '7px 4px', fontSize: 12, background: credit === m ? '#e8590c' : '#1c2a42', borderColor: credit === m ? '#e8590c' : '#34496b' }}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <p data-testid="credit-note" style={{ fontSize: 10, opacity: 0.55, margin: '5px 0 0' }}>
+              {credit === 'corner'
+                ? 'A small line along the bottom of the map.'
+                : credit === 'end'
+                  ? 'Shown on the last 2.5 seconds instead of throughout.'
+                  : 'Left out of the video. The map data still needs a credit, so put this in your post or description:'}
+            </p>
+            {credit === 'off' && (
+              <div style={{ display: 'flex', gap: 6, alignItems: 'center', marginTop: 5 }}>
+                <code data-testid="credit-copy-text" style={{ fontSize: 10, flex: 1, background: '#0e1628', border: '1px solid #223', borderRadius: 6, padding: '5px 7px' }}>
+                  {CREDIT_FOR_DESCRIPTION}
+                </code>
+                <button
+                  data-testid="credit-copy"
+                  onClick={() => void navigator.clipboard?.writeText(CREDIT_FOR_DESCRIPTION)}
+                  style={{ ...btn, padding: '5px 9px', fontSize: 11 }}
+                >
+                  Copy
+                </button>
+              </div>
+            )}
+          </div>
           <div style={{ marginBottom: 14 }}>
             <Label>Layout</Label>
             <div style={{ display: 'flex', gap: 6 }}>
@@ -2778,19 +2850,6 @@ export default function Editor() {
             touchAction: 'pan-y',
           }}
         />
-        <div
-          style={{
-            position: 'absolute',
-            left: 6,
-            bottom: 4,
-            fontSize: 10,
-            color: '#fff',
-            textShadow: '0 0 3px rgba(0,0,0,0.9)',
-            pointerEvents: 'none',
-          }}
-        >
-          {styleRef.current.attribution}
-        </div>
         {(styleLoading || !project) && (
           <div
             style={{
