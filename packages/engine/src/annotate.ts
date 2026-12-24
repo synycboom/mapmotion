@@ -34,6 +34,7 @@ export const ANNOTATION_KINDS: readonly AnnotationSpec[] = [
   { id: 'line', label: 'Line', glyph: '╱', points: 2, hint: 'A border, a boundary, a link' },
   { id: 'rect', label: 'Box', glyph: '▭', points: 2, hint: 'Frame an area' },
   { id: 'circle', label: 'Circle', glyph: '◯', points: 2, hint: 'A radius around a point' },
+  { id: 'path', label: 'Pen', glyph: '✍', points: 2, hint: 'Draw freehand; end where you started to fill it' },
   { id: 'image', label: 'Image', glyph: '🖼', points: 1, hint: 'A logo or picture on the map' },
 ];
 
@@ -205,13 +206,13 @@ export function arrowHead(from: LngLat, to: LngLat, spreadDeg = 28): LngLat[][] 
 }
 
 /** Is this kind drawn as a filled polygon? */
-export function isFilled(kind: AnnotationKind): boolean {
-  return kind === 'rect' || kind === 'circle';
+export function isFilled(kind: AnnotationKind, closed = false): boolean {
+  return kind === 'rect' || kind === 'circle' || (kind === 'path' && closed);
 }
 
 /** Is this kind drawn as a line? */
 export function isStroked(kind: AnnotationKind): boolean {
-  return kind === 'line' || kind === 'arrow' || kind === 'rect' || kind === 'circle';
+  return kind === 'line' || kind === 'arrow' || kind === 'rect' || kind === 'circle' || kind === 'path';
 }
 
 /**

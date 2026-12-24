@@ -196,7 +196,7 @@ export function AnnotatePanel({
                   whiteSpace: 'nowrap',
                 }}
               >
-                {a.kind === 'text' ? a.text || 'Text' : spec?.label}
+                {a.kind === 'text' ? a.text || 'Text' : a.kind === 'path' ? (a.closed ? 'Drawn shape' : 'Drawn line') : spec?.label}
               </button>
               <button
                 data-testid={`annotate-remove-${i}`}
@@ -239,11 +239,12 @@ export function AnnotatePanel({
                 <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginTop: 7 }}>
                   <ColorPicker
                     testId={`annotate-${i}-color`}
-                    label={a.kind === 'text' ? 'Text colour' : 'Colour'}
+                    label={a.kind === 'text' ? 'Text colour' : a.kind === 'image' ? 'Colour' : 'Outline colour'}
                     value={a.color}
                     swatches={SWATCHES}
                     onChange={(color) => update(i, { color })}
                   />
+                  <span style={{ fontSize: 10, opacity: 0.55, marginRight: 2 }}>{a.kind === 'text' ? 'Text' : a.kind === 'image' ? '' : 'Outline'}</span>
                   {SWATCHES.map((c) => (
                     <button
                       key={c}
@@ -296,16 +297,29 @@ export function AnnotatePanel({
                       value={a.widthPx}
                       onChange={(v) => update(i, { widthPx: v })}
                     />
-                    {(a.kind === 'rect' || a.kind === 'circle') && (
-                      <Slider
-                        testId={`annotate-${i}-fill`}
-                        label={`Fill · ${Math.round(a.fillOpacity * 100)}%`}
-                        min={0}
-                        max={1}
-                        step={0.05}
-                        value={a.fillOpacity}
-                        onChange={(v) => update(i, { fillOpacity: v })}
-                      />
+                    {a.kind === 'path' && (
+                      <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, marginTop: 7, opacity: 0.8 }}>
+                        <input
+                          data-testid={`annotate-${i}-closed`}
+                          type="checkbox"
+                          checked={!!a.closed}
+                          disabled={a.coordinates.length < 3}
+                          onChange={(e) => update(i, { closed: e.target.checked, fillOpacity: e.target.checked && a.fillOpacity === 0 ? 0.25 : a.fillOpacity })}
+                        />
+                        Closed shape, so it can be filled
+                      </label>
+                    )}
+                    {(a.kind === 'rect' || a.kind === 'circle' || (a.kind === 'path' && a.closed)) && (
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8, fontSize: 11 }}>
+                        <ColorPicker
+                          testId={`annotate-${i}-fill`}
+                          label="Fill colour and opacity"
+                          value={withAlpha(opaqueHex(a.fillColor ?? a.color), a.fillOpacity)}
+                          swatches={SWATCHES}
+                          onChange={(c) => update(i, { fillColor: opaqueHex(c), fillOpacity: alphaOf(c) })}
+                        />
+                        <span style={{ opacity: 0.7 }}>Fill · {Math.round(a.fillOpacity * 100)}%</span>
+                      </div>
                     )}
                     <label
                       style={{
