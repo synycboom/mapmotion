@@ -133,7 +133,26 @@ const DEFAULT_STOPS: TripStop[] = [
 ];
 
 export default function Editor() {
-  const containerRef = useRef<HTMLDivElement>(null);
+  // The map lives in a div of our own, not in one React renders. On a phone
+  // the shell moves the preview to another branch of the page once it knows
+  // the screen is narrow, and React then remounts the preview's elements: a
+  // map created in the first one was left in a detached div, so the preview
+  // stayed black while the timeline ran. The slot below adopts this div
+  // wherever it mounts.
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  if (typeof document !== 'undefined' && containerRef.current === null) {
+    const host = document.createElement('div');
+    host.style.width = '100%';
+    host.style.height = '100%';
+    containerRef.current = host;
+  }
+  const mapSlot = useCallback((slot: HTMLDivElement | null) => {
+    const host = containerRef.current;
+    if (!slot || !host || host.parentNode === slot) return;
+    slot.appendChild(host);
+    mapRef.current?.resize();
+    mapRef.current?.triggerRepaint();
+  }, []);
   const overlayRef = useRef<HTMLCanvasElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const applierRef = useRef<FrameApplier | null>(null);
@@ -2748,7 +2767,8 @@ export default function Editor() {
           }}
         >
         <div
-          ref={containerRef}
+          ref={mapSlot}
+          data-testid="map-slot"
           style={{
             width: mapDims.width,
             height: mapDims.height,
