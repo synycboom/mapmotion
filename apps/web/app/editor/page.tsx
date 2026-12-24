@@ -378,7 +378,7 @@ export default function Editor() {
 
     const styleUrlParam = params.get('styleUrl');
     const initialStyle = styleUrlParam
-      ? customStyle(styleUrlParam)
+      ? customStyle(styleUrlParam, params.get('styleAttribution'))
       : getStyle(initial.styleId);
     if (styleUrlParam) setExtraStyle(initialStyle);
     styleRef.current = initialStyle;
@@ -644,7 +644,7 @@ export default function Editor() {
     // Carry through params the editor doesn't own, so a dev/test link keeps
     // working after the first state sync.
     const incoming = new URLSearchParams(window.location.search);
-    for (const key of ['styleUrl', 'autotest', 'hd']) {
+    for (const key of ['styleUrl', 'styleAttribution', 'autotest', 'hd']) {
       const v = incoming.get(key);
       if (v !== null) qs.set(key, v);
     }
@@ -1025,7 +1025,11 @@ export default function Editor() {
       // Exposed for e2e: the outcome the user is shown, in a form a test can
       // assert on without scraping the DOM.
       window.__exportResult = { ...res, blob: undefined };
-      setDownloadUrl(URL.createObjectURL(res.blob));
+      const url = URL.createObjectURL(res.blob);
+      setDownloadUrl(url);
+      // Save it straight away too: the Download button stays for a second
+      // copy, but nobody should have to find it to get their video.
+      saveBlobUrl(url, downloadName(res.ext));
       // The one number that matters. `realtime_factor` is here because the
       // export-speed claim is a pricing argument and needs field evidence.
       track('export_completed', {
@@ -2231,6 +2235,26 @@ export default function Editor() {
             ? `Exporting ${(progress * 100).toFixed(0)}%`
             : `Export ${exportFormat === 'gif' ? 'GIF' : 'video'}`}
         </button>
+        {result && downloadUrl && !exporting && (
+          <a
+            href={downloadUrl}
+            download={downloadName(result.ext)}
+            data-testid="download-button"
+            style={{ ...btn, background: '#2f9e44', borderColor: '#2f9e44', color: '#fff', textDecoration: 'none' }}
+          >
+            ⬇ Download {result.ext.toUpperCase()} · {(result.blob.size / 1e6).toFixed(1)} MB
+          </a>
+        )}
+        {result && canShareFile(result) && !exporting && (
+          <button
+            data-testid="share-button"
+            onClick={() => void shareExport(result)}
+            style={{ ...btn }}
+            title="Send it to another app, such as Photos or CapCut"
+          >
+            Share…
+          </button>
+        )}
       </div>
 
       {mode === 'studio' && project && (
@@ -2283,7 +2307,7 @@ export default function Editor() {
           {result.frames} frames · {result.codec}
           {result.audio === 'included' && ' + audio'} · {(result.blob.size / 1e6).toFixed(1)} MB ·{' '}
           {(result.wallMs / 1000).toFixed(1)}s ({result.realtimeFactor.toFixed(2)}× realtime) ·{' '}
-          <a href={downloadUrl} download={`mapmotion.${result.ext}`} style={{ color: '#74c0fc' }}>
+          <a href={downloadUrl} download={downloadName(result.ext)} style={{ color: '#74c0fc' }}>
             download .{result.ext}
           </a>
           {result.audio !== 'included' && result.audio !== 'none' && (
@@ -2422,4 +2446,45 @@ function DraftShape({
       {shape}
     </svg>
   );
+}
+
+/** File name for an export, such as mapmotion-2026-12-24.gif. */
+function downloadName(ext: string): string {
+  return `mapmotion-${new Date().toISOString().slice(0, 10)}.${ext}`;
+}
+
+/** Start a download of an object URL through a temporary link. */
+function saveBlobUrl(url: string, name: string) {
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  a.rel = 'noopener';
+  a.style.display = 'none';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+}
+
+const SHARE_TYPES: Record<string, string> = { gif: 'image/gif', mp4: 'video/mp4', webm: 'video/webm' };
+
+function exportFile(result: { blob: Blob; ext: string }): File {
+  return new File([result.blob], downloadName(result.ext), { type: SHARE_TYPES[result.ext] ?? result.blob.type });
+}
+
+/** Whether this browser can hand the file to another app (iPhone, Android, Safari). */
+function canShareFile(result: { blob: Blob; ext: string }): boolean {
+  if (typeof navigator === 'undefined' || typeof navigator.canShare !== 'function') return false;
+  try {
+    return navigator.canShare({ files: [exportFile(result)] });
+  } catch {
+    return false;
+  }
+}
+
+async function shareExport(result: { blob: Blob; ext: string }) {
+  try {
+    await navigator.share({ files: [exportFile(result)], title: 'MapMotion video' });
+  } catch {
+    // Cancelled, or the browser refused; the Download button still works.
+  }
 }
