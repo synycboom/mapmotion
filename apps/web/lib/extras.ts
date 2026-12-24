@@ -1,5 +1,6 @@
 import type { LngLat, PinAppearance } from '@mapmotion/engine';
 import { normalizeColor } from './color';
+import type { TravelExtras } from './drawHud';
 
 /**
  * The part of a project that lives beside the trip in a share link: colours,
@@ -47,6 +48,7 @@ export interface ProjectExtras {
   outro?: boolean;
   regions?: RegionExtra[];
   annotations?: AnnotationExtra[];
+  travel?: TravelExtras;
 }
 
 const VERSION = 1;
@@ -96,6 +98,7 @@ export function encodeExtras(e: ProjectExtras, defaults: { pin: PinAppearance; r
       imageUrl: linkable(a.imageUrl) ? a.imageUrl : '',
     }));
   }
+  if (e.travel) out.tx = e.travel;
   if (Object.keys(out).length === 1) return null;
   return toBase64Url(JSON.stringify(out));
 }
@@ -174,6 +177,18 @@ export function decodeExtras(raw: string | null, defaults: { pin: PinAppearance 
         ...(typeof a.fillColor === 'string' ? { fillColor: normalizeColor(a.fillColor, '#e8590c') } : {}),
         ...(a.closed === true ? { closed: true } : {}),
       }));
+  }
+  if (o.tx && typeof o.tx === 'object') {
+    const t = o.tx as Record<string, unknown>;
+    const corner = ['tl', 'tr', 'bl', 'br'].includes(t.counterCorner as string) ? (t.counterCorner as TravelExtras['counterCorner']) : 'tl';
+    out.travel = {
+      counter: t.counter === true,
+      counterCorner: corner,
+      units: t.units === 'mi' ? 'mi' : 'km',
+      popLabels: t.popLabels === true,
+      vehicle: t.vehicle !== false,
+      vehicleSize: num(t.vehicleSize, 0.6, 2, 1),
+    };
   }
   return out;
 }

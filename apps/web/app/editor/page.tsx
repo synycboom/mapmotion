@@ -72,6 +72,7 @@ import {
 import { saveProject, type SavedProject } from '../../lib/projectLibrary';
 import { ColorPicker } from '../../components/ColorPicker';
 import { NoteEditor } from '../../components/NoteEditor';
+import { DEFAULT_EXTRAS, drawHud, type TravelExtras } from '../../lib/drawHud';
 import { CORNERS, cornerInset, isCorner, type Corner } from '../../lib/layout';
 import { opaqueHex } from '../../lib/color';
 import { decodeExtras, encodeExtras, type AnnotationExtra } from '../../lib/extras';
@@ -158,6 +159,10 @@ export default function Editor() {
   const [quality, setQuality] = useState<Quality>('720');
   const [fps, setFps] = useState<30 | 60>(30);
   const [bitrate, setBitrate] = useState<'standard' | 'high'>('standard');
+  /** Travel extras: counter, pop-in place names, vehicle. */
+  const [extras, setExtras] = useState<TravelExtras>(DEFAULT_EXTRAS);
+  const extrasRef = useRef(extras);
+  extrasRef.current = extras;
   /** Corner map: which corner, or null for the full frame. */
   const [pip, setPip] = useState<Corner | null>(null);
   // A corner map always sits on a key colour; green unless blue is chosen.
@@ -247,6 +252,8 @@ export default function Editor() {
   const mapDims = inset ? { width: inset.w, height: inset.h } : frameDims;
   const frameDimsRef = useRef(frameDims);
   frameDimsRef.current = frameDims;
+  const insetRef = useRef<{ x: number; y: number; w: number; h: number } | null>(null);
+  insetRef.current = inset ? { x: inset.x, y: inset.y, w: inset.w, h: inset.h } : null;
   const fitDims = frameDims;
   // Stacked, the preview gets half the screen and the controls scroll under
   // it. Side by side, it gets the window minus the transport row.
@@ -301,8 +308,13 @@ export default function Editor() {
       orbitDeg: camera.orbit,
       travelEasing: camera.easing,
       pitch: appearance.pitch,
-      pin,
+      // With pop-in names the pins' own labels would say it twice.
+      pin: extras.popLabels ? { ...pin, showLabel: false } : pin,
       pinOverrides,
+      showVehicles: extras.vehicle,
+      vehicleScale: extras.vehicleSize,
+      legDistances: legMetrics.map((m) => m?.distanceMeters ?? null),
+      legDurations2: legMetrics.map((m) => m?.durationSeconds ?? null),
       dwellMs: Math.round(1200 / speed),
       legMs: Math.round(2600 / speed),
       legModes,
@@ -343,6 +355,10 @@ export default function Editor() {
     pip,
     quality,
     fps,
+    extras.popLabels,
+    extras.vehicle,
+    extras.vehicleSize,
+    legMetrics,
   ]);
 
   /**
@@ -450,6 +466,7 @@ export default function Editor() {
     // Colours, pins, titles, regions and notes ride in `x=`.
     const extras = decodeExtras(params.get('x'), { pin: DEFAULT_PIN });
     if (extras.routeColor) setRouteColor(extras.routeColor);
+    if (extras.travel) setExtras({ ...DEFAULT_EXTRAS, ...extras.travel });
     const bgParam = params.get('bg');
     if (bgParam === 'green' || bgParam === 'blue') setBackdrop(bgParam);
     const pipParam = params.get('pip');
@@ -634,7 +651,7 @@ export default function Editor() {
       const t = Math.min(playheadRef.current, proj.format.durationMs);
       const frame = sceneAt(proj, t);
       applier.apply(frame);
-      paintOverlay(frame.titles, frameDimsRef.current.width, frameDimsRef.current.height);
+      paintOverlay(frame.titles, frameDimsRef.current.width, frameDimsRef.current.height, frame, t);
       // Rasterise vehicle sprites in the background; the next frame picks
       // them up. Export awaits this explicitly before capturing.
       void applier.ensureIcons().then(() => {
@@ -748,7 +765,7 @@ export default function Editor() {
   useEffect(() => {
     if (booted) seek(playheadRef.current);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [backdrop, pip]);
+  }, [backdrop, pip, extras.counter, extras.counterCorner, extras.units]);
 
   // ---- keep the URL in sync so the map is shareable ----
   useEffect(() => {
@@ -767,6 +784,7 @@ export default function Editor() {
         outro,
         regions,
         annotations: annotations as unknown as AnnotationExtra[],
+        travel: JSON.stringify(extras) === JSON.stringify(DEFAULT_EXTRAS) ? undefined : extras,
       },
       { pin: DEFAULT_PIN, routeColor: DEFAULT_ROUTE_COLOR },
     );
@@ -785,7 +803,7 @@ export default function Editor() {
     }
     window.history.replaceState(null, '', `?${qs}`);
     setCopied(false);
-  }, [stops, legModes, appearance, camera, format, styleId, speed, res, booted, backdrop, pip, quality, fps, bitrate, routeColor, titleColor, titleScrim, pin, title, subtitle, outro, regions, annotations]);
+  }, [stops, legModes, appearance, camera, format, styleId, speed, res, booted, backdrop, pip, quality, fps, bitrate, extras, routeColor, titleColor, titleScrim, pin, title, subtitle, outro, regions, annotations]);
 
 
   const runAutotest = async (map: maplibregl.Map) => {
@@ -852,7 +870,7 @@ export default function Editor() {
     setPlayheadMs(clamped);
     const frame = sceneAt(proj, clamped);
     applier.apply(frame);
-    paintOverlay(frame.titles, frameDimsRef.current.width, frameDimsRef.current.height);
+    paintOverlay(frame.titles, frameDimsRef.current.width, frameDimsRef.current.height, frame, clamped);
   };
 
   /**
@@ -863,6 +881,8 @@ export default function Editor() {
     titles: ReturnType<typeof sceneAt>['titles'],
     w: number,
     h: number,
+    frame?: ReturnType<typeof sceneAt>,
+    tMs?: number,
   ) => {
     const c = overlayRef.current;
     if (!c) return;
@@ -873,6 +893,27 @@ export default function Editor() {
     const ctx = c.getContext('2d');
     if (!ctx) return;
     ctx.clearRect(0, 0, w, h);
+    const proj = projectRef.current;
+    const map = mapRef.current;
+    if (frame && proj && map && tMs !== undefined) {
+      // Map pixels to this overlay: the map's box, offset to its corner.
+      const box = insetRef.current ?? { x: 0, y: 0, w, h };
+      const kx = box.w / Math.max(1, proj.format.width);
+      drawHud(
+        ctx,
+        proj,
+        frame,
+        tMs,
+        w,
+        h,
+        (ll) => {
+          const p = map.project(ll as [number, number]);
+          return [box.x + p.x * kx, box.y + p.y * kx];
+        },
+        extrasRef.current,
+        box,
+      );
+    }
     drawTitles(ctx, titles, w, h, { scrim: backdropRef.current === 'map' });
   };
 
@@ -1226,6 +1267,9 @@ export default function Editor() {
       }
       const res = await exportVideo(map, applier, proj, {
         scale: outScale,
+        overlay: extras.counter || extras.popLabels
+          ? (ctx, frame, tMs, w, h, place, box) => drawHud(ctx, proj, frame, tMs, w, h, place, extras, box)
+          : undefined,
         format: exportFormat,
         watermark: 'MAPMOTION',
         // On a green screen the basemap isn't in the video, so its credit
@@ -1477,6 +1521,7 @@ export default function Editor() {
       quality,
       fps,
       bitrate,
+      travel: extras,
       regions,
       annotations: annotations as unknown as AnnotationExtra[],
     });
@@ -1505,6 +1550,7 @@ export default function Editor() {
     setBackdrop(p.backdrop ?? 'map');
     setPip(p.pip ?? null);
     setQuality(p.quality ?? '720');
+    setExtras({ ...DEFAULT_EXTRAS, ...(p.travel ?? {}) });
     setFps(p.fps ?? 30);
     setBitrate(p.bitrate ?? 'standard');
     setTitleColor(p.titleColor ?? DEFAULT_TITLE_COLOR);
@@ -2020,6 +2066,87 @@ export default function Editor() {
               />
               <span style={{ opacity: 0.55, fontSize: 11 }}>Line and vehicle colour</span>
             </div>
+          </div>
+          <div style={{ marginBottom: 14 }} data-testid="travel-extras">
+            <Label>Travel extras</Label>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12 }}>
+              <input
+                data-testid="extra-vehicle"
+                type="checkbox"
+                checked={extras.vehicle}
+                disabled={exporting}
+                onChange={(e) => setExtras((x) => ({ ...x, vehicle: e.target.checked }))}
+              />
+              Plane, car, train or ship moving along the route
+            </label>
+            {extras.vehicle && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 11, margin: '4px 0 0 22px' }}>
+                <span style={{ opacity: 0.6, minWidth: 44 }}>Size {extras.vehicleSize.toFixed(1)}×</span>
+                <input
+                  data-testid="extra-vehicle-size"
+                  type="range"
+                  min={0.6}
+                  max={2}
+                  step={0.1}
+                  value={extras.vehicleSize}
+                  disabled={exporting}
+                  onChange={(e) => setExtras((x) => ({ ...x, vehicleSize: Number(e.target.value) }))}
+                  style={{ flex: 1 }}
+                />
+              </div>
+            )}
+            <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, marginTop: 6 }}>
+              <input
+                data-testid="extra-counter"
+                type="checkbox"
+                checked={extras.counter}
+                disabled={exporting}
+                onChange={(e) => setExtras((x) => ({ ...x, counter: e.target.checked }))}
+              />
+              Distance and travel time counter
+            </label>
+            {extras.counter && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 11, margin: '4px 0 0 22px' }}>
+                {CORNERS.map((c) => (
+                  <button
+                    key={c}
+                    data-testid={`counter-${c}`}
+                    aria-label={`Counter ${{ tl: 'top left', tr: 'top right', bl: 'bottom left', br: 'bottom right' }[c]}`}
+                    aria-pressed={extras.counterCorner === c}
+                    onClick={() => setExtras((x) => ({ ...x, counterCorner: c }))}
+                    disabled={exporting}
+                    style={{ ...btn, width: 28, padding: '3px 0', fontSize: 12, background: extras.counterCorner === c ? '#e8590c' : '#1c2a42', borderColor: extras.counterCorner === c ? '#e8590c' : '#34496b' }}
+                  >
+                    {{ tl: '↖', tr: '↗', bl: '↙', br: '↘' }[c]}
+                  </button>
+                ))}
+                {(['km', 'mi'] as const).map((u) => (
+                  <button
+                    key={u}
+                    data-testid={`units-${u}`}
+                    aria-pressed={extras.units === u}
+                    onClick={() => setExtras((x) => ({ ...x, units: u }))}
+                    disabled={exporting}
+                    style={{ ...btn, marginLeft: u === 'km' ? 8 : 0, padding: '3px 8px', fontSize: 11, background: extras.units === u ? '#e8590c' : '#1c2a42', borderColor: extras.units === u ? '#e8590c' : '#34496b' }}
+                  >
+                    {u}
+                  </button>
+                ))}
+              </div>
+            )}
+            <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, marginTop: 6 }}>
+              <input
+                data-testid="extra-pop-labels"
+                type="checkbox"
+                checked={extras.popLabels}
+                disabled={exporting}
+                onChange={(e) => setExtras((x) => ({ ...x, popLabels: e.target.checked }))}
+              />
+              Place names that pop in at each stop
+            </label>
+            <p style={{ fontSize: 10, opacity: 0.45, margin: '5px 0 0' }}>
+              Road legs use the router's distance and driving time; flights, trains and boats use typical speeds.
+            </p>
           </div>
           <div>
             <Label>Marker style</Label>

@@ -93,6 +93,8 @@ export interface TripOptions {
   legColors?: readonly (string | null | undefined)[];
   /** Draw a vehicle riding along each leg. Default true. */
   showVehicles?: boolean;
+  /** Vehicle size multiplier. Default 1. */
+  vehicleScale?: number;
   /** Router-reported distance/duration per leg, for on-screen labels. */
   legDistances?: readonly (number | null | undefined)[];
   legDurations2?: readonly (number | null | undefined)[];
@@ -306,7 +308,7 @@ export function compileTrip(
       vehicle:
         opts.showVehicles === false || spec.icon === 'dot'
           ? undefined
-          : { icon: spec.icon, color, size: 1 },
+          : { icon: spec.icon, color, size: Math.min(2.5, Math.max(0.4, opts.vehicleScale ?? 1)) },
     });
 
     t += legMs;
