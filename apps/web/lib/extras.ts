@@ -170,6 +170,9 @@ export function decodeExtras(raw: string | null, defaults: { pin: PinAppearance 
         dashed: a.dashed === true,
         enterAt: num(a.enterAt, 0, 1, 0),
         exitAt: a.exitAt === null || a.exitAt === undefined ? null : num(a.exitAt, 0, 1, 1),
+        ...(typeof a.rotation === 'number' ? { rotation: num(a.rotation, -360, 360, 0) } : {}),
+        ...(typeof a.fillColor === 'string' ? { fillColor: normalizeColor(a.fillColor, '#e8590c') } : {}),
+        ...(a.closed === true ? { closed: true } : {}),
       }));
   }
   return out;

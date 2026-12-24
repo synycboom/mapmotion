@@ -16,7 +16,7 @@ import { bearingBetween, destination, distanceMeters } from './geo';
  * cheaper to catch that in Node than by looking at a map.
  */
 
-export type ShapeKind = 'line' | 'arrow' | 'rect' | 'circle';
+export type ShapeKind = 'line' | 'arrow' | 'rect' | 'circle' | 'path';
 export type AnnotationKind = 'text' | 'image' | ShapeKind;
 
 export interface AnnotationSpec {
@@ -53,6 +53,12 @@ interface Common {
   exitMs: number | null;
   exitDurationMs: number;
   easing?: EasingId;
+  /**
+   * Degrees clockwise, in the plane of the map (so it turns with the map
+   * when the camera rotates). Boxes, text and images use it; lines, arrows
+   * and drawn paths store their turned points instead.
+   */
+  rotation?: number;
 }
 
 export interface TextAnnotation extends Common {
@@ -75,6 +81,8 @@ export interface ShapeAnnotation extends Common {
   fillColor: string;
   fillOpacity: number;
   dashed: boolean;
+  /** For a drawn path: join the last point back to the first and fill it. */
+  closed?: boolean;
 }
 
 export type Annotation = TextAnnotation | ImageAnnotation | ShapeAnnotation;
@@ -117,7 +125,10 @@ export function annotationsAt(
 ): Record<string, AnnotationState> {
   const out: Record<string, AnnotationState> = {};
   for (const a of annotations) {
-    const enterLocal = (tMs - a.enterMs) / Math.max(1, a.enterDurationMs);
+    // A note set to appear "from the start" is simply there on the first
+    // frame. Fading it in from 0 left it invisible exactly where you drew it
+    // when you drew it at the start, which read as the shape not working.
+    const enterLocal = a.enterMs <= 0 ? 1 : (tMs - a.enterMs) / Math.max(1, a.enterDurationMs);
     const entering = ease(a.easing ?? 'easeOutCubic', enterLocal);
 
     let leaving = 1;
@@ -141,7 +152,8 @@ export function annotationsAt(
  * GeoJSON wants for an exterior ring — get the winding wrong and some
  * renderers fill the entire rest of the world instead.
  */
-export function rectRing(a: LngLat, b: LngLat): LngLat[] {
+export function rectRing(a: LngLat, b: LngLat, rotation = 0): LngLat[] {
+  if (rotation % 360 !== 0) return rotatedRectRing(a, b, rotation);
   const west = Math.min(a[0], b[0]);
   const east = Math.max(a[0], b[0]);
   const south = Math.min(a[1], b[1]);
@@ -220,4 +232,44 @@ export function isPlaceable(kind: AnnotationKind, coordinates: readonly LngLat[]
 function clamp01(v: number): number {
   if (!Number.isFinite(v)) return 0;
   return v < 0 ? 0 : v > 1 ? 1 : v;
+}
+
+/**
+ * Web Mercator, normalised to 0–1 with y growing south: the plane the map is
+ * drawn in, so a turn or a stretch here looks the same turn or stretch on
+ * screen at any zoom (until the camera tilts).
+ */
+export function toMercator([lng, lat]: LngLat): [number, number] {
+  const y = Math.max(-85.0511, Math.min(85.0511, lat));
+  const s = Math.sin((y * Math.PI) / 180);
+  return [(lng + 180) / 360, 0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)];
+}
+
+export function fromMercator([x, y]: readonly [number, number]): LngLat {
+  const lng = x * 360 - 180;
+  const lat = (Math.atan(Math.sinh(Math.PI * (1 - 2 * y))) * 180) / Math.PI;
+  return [lng, lat];
+}
+
+/** Turn a point about a centre, clockwise on screen, in the Mercator plane. */
+export function rotateAbout(p: LngLat, centre: LngLat, deg: number): LngLat {
+  const [px, py] = toMercator(p);
+  const [cx, cy] = toMercator(centre);
+  const r = (deg * Math.PI) / 180;
+  const dx = px - cx;
+  const dy = py - cy;
+  return fromMercator([cx + dx * Math.cos(r) - dy * Math.sin(r), cy + dx * Math.sin(r) + dy * Math.cos(r)]);
+}
+
+/** The middle of a box given by two corners, in the Mercator plane. */
+export function boxCentre(a: LngLat, b: LngLat): LngLat {
+  const [ax, ay] = toMercator(a);
+  const [bx, by] = toMercator(b);
+  return fromMercator([(ax + bx) / 2, (ay + by) / 2]);
+}
+
+function rotatedRectRing(a: LngLat, b: LngLat, rotation: number): LngLat[] {
+  const c = boxCentre(a, b);
+  const corners: LngLat[] = rectRing(a, b).slice(0, 4).map((p) => rotateAbout(p, c, rotation));
+  return [...corners, corners[0]!];
 }
