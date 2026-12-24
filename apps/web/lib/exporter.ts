@@ -1,5 +1,5 @@
 import type { Map as MLMap } from 'maplibre-gl';
-import { sceneAt, type Project } from '@mapmotion/engine';
+import { sceneAt, type FrameState, type LngLat, type Project } from '@mapmotion/engine';
 import { drawTitles } from './drawTitles';
 import type { Inset } from './layout';
 import type { FrameApplier } from './applyFrame';
@@ -76,6 +76,19 @@ export interface ExportOptions {
    * video. The caller sets the map's pixel ratio to match.
    */
   scale?: number;
+  /**
+   * Extra drawing over each frame (the travel counter and place labels),
+   * given a way to turn a map coordinate into a pixel on this frame.
+   */
+  overlay?: (
+    ctx: CanvasRenderingContext2D,
+    frame: FrameState,
+    tMs: number,
+    width: number,
+    height: number,
+    place: (ll: LngLat) => [number, number] | null,
+    mapBox: { x: number; y: number; w: number; h: number },
+  ) => void;
   /** Per-frame settle budget; remote-tile styles need more than local GeoJSON. */
   settleCapMs?: number;
   onProgress?: (done: number, total: number) => void;
@@ -226,7 +239,7 @@ export async function exportVideo(
     if (!(await settle(map, settleCapMs))) incompleteFrames++;
 
     // Same title function the preview uses, so titles land identically.
-    composite(ctx, mapCanvas, frame.titles, width, height, opts);
+    composite(ctx, map, mapCanvas, frame, tMs, project.format.width, width, height, opts);
 
     const videoFrame = new VideoFrame(canvas, {
       timestamp: Math.round((i * 1e6) / fps),
@@ -492,14 +505,27 @@ function waitForIdle(map: MLMap, ms: number): Promise<boolean> {
 /** One finished frame: map, titles, overlays, and the chroma key if asked. */
 function composite(
   ctx: CanvasRenderingContext2D,
+  map: MLMap,
   mapCanvas: HTMLCanvasElement,
-  titles: Parameters<typeof drawTitles>[1],
+  frame: FrameState,
+  tMs: number,
+  mapCssWidth: number,
   width: number,
   height: number,
   opts: ExportOptions,
 ): void {
+  const titles = frame.titles;
+  const box = opts.frame?.inset
+    ? { x: opts.frame.inset.x, y: opts.frame.inset.y, w: opts.frame.inset.w, h: opts.frame.inset.h }
+    : { x: 0, y: 0, w: width, h: height };
+  const k = box.w / Math.max(1, mapCssWidth);
+  const place = (ll: LngLat): [number, number] | null => {
+    const p = map.project(ll as [number, number]);
+    return Number.isFinite(p.x) && Number.isFinite(p.y) ? [box.x + p.x * k, box.y + p.y * k] : null;
+  };
   if (!opts.chroma) {
     ctx.drawImage(mapCanvas, 0, 0, width, height);
+    opts.overlay?.(ctx, frame, tMs, width, height, place, box);
     drawTitles(ctx, titles, width, height);
     drawOverlays(ctx, width, height, opts.watermark, opts.attribution);
     return;
@@ -522,6 +548,7 @@ function composite(
   } else {
     ctx.drawImage(mapCanvas, 0, 0, width, height);
   }
+  opts.overlay?.(ctx, frame, tMs, width, height, place, box);
   drawTitles(ctx, titles, width, height, { scrim: false });
   if (opts.attribution) {
     if (inset) {
@@ -667,7 +694,7 @@ async function exportGif(
     applier.apply(frame);
     if (!(await settle(map, settleCapMs))) incompleteFrames++;
 
-    composite(ctx, mapCanvas, frame.titles, width, height, opts);
+    composite(ctx, map, mapCanvas, frame, tMs, project.format.width, width, height, opts);
 
     const { data } = ctx.getImageData(0, 0, width, height);
     // Per-frame palette: maps change colour a lot across a fly-through, and

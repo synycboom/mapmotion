@@ -1,6 +1,7 @@
 'use client';
 
 import type { AnnotationExtra, RegionExtra } from './extras';
+import type { TravelExtras } from './drawHud';
 import type { LegMode, LngLat, TripStop } from '@mapmotion/engine';
 import type { PinAppearance } from '@mapmotion/engine';
 import type { CameraSettings, FormatId, MapAppearance } from './urlState';
@@ -53,6 +54,7 @@ export interface SavedProject {
   quality?: '720' | '1080';
   fps?: 30 | 60;
   bitrate?: 'standard' | 'high';
+  travel?: Partial<TravelExtras>;
   regions?: RegionExtra[];
   annotations?: AnnotationExtra[];
 }
