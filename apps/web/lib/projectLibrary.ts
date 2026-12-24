@@ -51,6 +51,7 @@ export interface SavedProject {
   backdrop?: 'map' | 'green' | 'blue';
   /** Corner map position, or null for the full frame. */
   pip?: 'tl' | 'tr' | 'bl' | 'br' | null;
+  credit?: 'corner' | 'end' | 'off';
   quality?: '720' | '1080';
   fps?: 30 | 60;
   bitrate?: 'standard' | 'high';
