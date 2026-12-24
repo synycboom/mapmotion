@@ -48,6 +48,8 @@ export interface SavedProject {
   titleScrim?: string;
   /** Map, or a solid key colour for a green-screen export. */
   backdrop?: 'map' | 'green' | 'blue';
+  /** Corner map position, or null for the full frame. */
+  pip?: 'tl' | 'tr' | 'bl' | 'br' | null;
   regions?: RegionExtra[];
   annotations?: AnnotationExtra[];
 }
