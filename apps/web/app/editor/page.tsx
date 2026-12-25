@@ -78,7 +78,7 @@ import {
   countLabelLayers,
   type LabelCategory,
 } from '../../lib/mapAppearance';
-import { saveProject, type SavedProject } from '../../lib/projectLibrary';
+import { saveProject, type NewProject, type SavedProject } from '../../lib/projectLibrary';
 import { ColorPicker } from '../../components/ColorPicker';
 import { NoteEditor } from '../../components/NoteEditor';
 import { DEFAULT_EXTRAS, drawHud, type TravelExtras } from '../../lib/drawHud';
@@ -1775,43 +1775,47 @@ export default function Editor() {
     });
   };
 
+  /** Everything a saved project, a project file or an undo step holds. */
+  const collectProject = (name: string): NewProject => ({
+    name,
+    stops,
+    legModes,
+    trackGeometries,
+    legDurations,
+    stopDwells,
+    appearance,
+    camera,
+    pin,
+    format,
+    styleId,
+    speed,
+    title,
+    subtitle,
+    outro,
+    routeColor,
+    titleColor,
+    titleScrim,
+    backdrop,
+    pip,
+    credit,
+    quality,
+    fps,
+    bitrate,
+    travel: extras,
+    regions,
+    annotations: annotations as unknown as AnnotationExtra[],
+  });
+
   const handleSave = (name: string) => {
     track('project_saved', { stops: stops.length });
-    const rec = saveProject({
-      name,
-      stops,
-      legModes,
-      trackGeometries,
-      legDurations,
-      stopDwells,
-      appearance,
-      camera,
-      pin,
-      format,
-      styleId,
-      speed,
-      title,
-      subtitle,
-      outro,
-      routeColor,
-      titleColor,
-      titleScrim,
-      backdrop,
-      pip,
-      credit,
-      quality,
-      fps,
-      bitrate,
-      travel: extras,
-      regions,
-      annotations: annotations as unknown as AnnotationExtra[],
-    });
+    const rec = saveProject(collectProject(name));
     setSavedAs(rec ? name : null);
     setError(rec ? null : 'Could not save — browser storage is unavailable or full.');
     setLibraryKey((n) => n + 1);
   };
 
-  const handleLoad = (p: SavedProject) => {
+  /** Put a saved state back: a library project, a project file or an undo step. */
+  const applySnapshot = (p: NewProject, { resetPlayhead = true }: { resetPlayhead?: boolean } = {}) => {
     setStops(p.stops.map((x) => ({ ...x, coordinate: [...x.coordinate] as LngLat })));
     setLegModes([...p.legModes]);
     setTrackGeometries(p.trackGeometries?.map((g) => (g ? [...g] : null)) ?? []);
@@ -1839,10 +1843,115 @@ export default function Editor() {
     setTitleScrim(p.titleScrim ?? DEFAULT_TITLE_SCRIM);
     setRegions(p.regions ? p.regions.map((r) => ({ ...r, selection: [...r.selection] })) : []);
     setAnnotations(p.annotations ? (p.annotations as unknown as AnnotationSetting[]).map((x) => ({ ...x, coordinates: x.coordinates.map((c) => [...c] as LngLat) })) : []);
+    if (resetPlayhead) {
+      playheadRef.current = 0;
+      setPlayheadMs(0);
+    }
+    if (p.styleId && p.styleId !== styleRef.current.id) void switchStyle(p.styleId);
+  };
+
+  const handleLoad = (p: SavedProject) => {
+    applySnapshot(p);
     setSavedAs(p.name);
-    playheadRef.current = 0;
-    setPlayheadMs(0);
-    if (p.styleId && p.styleId !== styleId) void switchStyle(p.styleId);
+  };
+
+  // ---- Undo and redo ----
+  // Every settled edit (400 ms without another) becomes one step. Restoring
+  // a step changes the state too, so that change is recognised and skipped.
+  const history = useRef<{ past: string[]; present: string | null; future: string[]; restoring: string | null }>({
+    past: [],
+    present: null,
+    future: [],
+    restoring: null,
+  });
+  const [historyTick, setHistoryTick] = useState(0);
+  useEffect(() => {
+    if (!booted) return;
+    const t = setTimeout(() => {
+      const snap = JSON.stringify(collectProject(''));
+      const h = history.current;
+      if (snap === h.present) {
+        // The restored step has settled: the next change is a new edit.
+        h.restoring = null;
+        return;
+      }
+      if (h.restoring !== null) {
+        h.present = snap;
+        h.restoring = null;
+      } else {
+        if (h.present !== null) h.past.push(h.present);
+        if (h.past.length > 60) h.past.shift();
+        h.present = snap;
+        h.future = [];
+      }
+      setHistoryTick((n) => n + 1);
+    }, 400);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [booted, stops, legModes, trackGeometries, legDurations, stopDwells, appearance, camera, pin, format, styleId, speed, title, subtitle, outro, routeColor, titleColor, titleScrim, backdrop, pip, credit, quality, fps, bitrate, extras, regions, annotations]);
+  const step = (dir: -1 | 1) => {
+    const h = history.current;
+    const from = dir < 0 ? h.past : h.future;
+    const to = dir < 0 ? h.future : h.past;
+    const target = from.pop();
+    if (target === undefined || h.present === null) return;
+    to.push(h.present);
+    h.present = target;
+    h.restoring = target;
+    applySnapshot(JSON.parse(target) as NewProject, { resetPlayhead: false });
+    setHistoryTick((n) => n + 1);
+  };
+  const stepRef = useRef(step);
+  stepRef.current = step;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement | null;
+      if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable)) return;
+      if (!(e.metaKey || e.ctrlKey)) return;
+      const k = e.key.toLowerCase();
+      if (k === 'z') {
+        e.preventDefault();
+        stepRef.current(e.shiftKey ? 1 : -1);
+      } else if (k === 'y') {
+        e.preventDefault();
+        stepRef.current(1);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+  void historyTick;
+  const canUndo = history.current.past.length > 0;
+  const canRedo = history.current.future.length > 0;
+
+  // ---- Project files ----
+  const saveProjectFile = () => {
+    const name = (title || savedAs || 'MapMotion trip').trim();
+    const blob = new Blob([JSON.stringify({ app: 'mapmotion', version: 1, project: collectProject(name) }, null, 1)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    saveBlobUrl(url, `${name.replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-') || 'trip'}.mapmotion.json`);
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+    track('project_file_saved', { stops: stops.length });
+  };
+  const openProjectFile = async (file: File) => {
+    try {
+      const json = JSON.parse(await file.text()) as { app?: string; project?: NewProject };
+      const p = json?.project;
+      const ok =
+        json?.app === 'mapmotion' &&
+        p &&
+        Array.isArray(p.stops) &&
+        p.stops.length >= 2 &&
+        p.stops.every((st) => typeof st?.name === 'string' && Array.isArray(st.coordinate) && st.coordinate.every((n) => typeof n === 'number' && Number.isFinite(n))) &&
+        Array.isArray(p.legModes);
+      if (!ok) throw new Error('bad');
+      applySnapshot({ ...p, format: p.format in FORMATS ? p.format : '16x9', speed: Number(p.speed) || 1 });
+      setSavedAs(p.name ?? null);
+      setError(null);
+      track('project_file_opened', { stops: p.stops.length });
+    } catch {
+      setError("That file isn't a MapMotion project file.");
+    }
   };
 
   const applyTemplate = (id: string) => {
@@ -3139,6 +3248,28 @@ export default function Editor() {
             currentName={title || savedAs || ''}
             reloadKey={libraryKey}
           />
+          <div style={{ display: 'flex', gap: 6, marginTop: 8 }} data-testid="project-file">
+            <button data-testid="save-file" onClick={saveProjectFile} disabled={exporting || !project} style={{ ...btn, flex: 1, fontSize: 11 }}>
+              ⤓ Save as a file
+            </button>
+            <label style={{ ...btn, flex: 1, fontSize: 11, textAlign: 'center', cursor: 'pointer' }}>
+              ⤒ Open a file
+              <input
+                data-testid="open-file"
+                type="file"
+                accept=".json,application/json"
+                style={{ display: 'none' }}
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  e.target.value = '';
+                  if (f) void openProjectFile(f);
+                }}
+              />
+            </label>
+          </div>
+          <p style={{ fontSize: 10, opacity: 0.45, margin: '5px 0 0' }}>
+            A project file keeps everything, photos and imported tracks included, so you can move it to another device.
+          </p>
         </>
       ),
     },
@@ -3328,6 +3459,8 @@ export default function Editor() {
           maxWidth: '100%',
         }}
       >
+        <button data-testid="undo" onClick={() => step(-1)} disabled={!canUndo || exporting} title="Undo (Ctrl or ⌘ + Z)" aria-label="Undo" style={{ ...btn, padding: '6px 10px', opacity: canUndo ? 1 : 0.4 }}>↶</button>
+        <button data-testid="redo" onClick={() => step(1)} disabled={!canRedo || exporting} title="Redo (Ctrl or ⌘ + Shift + Z)" aria-label="Redo" style={{ ...btn, padding: '6px 10px', opacity: canRedo ? 1 : 0.4 }}>↷</button>
         <button onClick={togglePlay} disabled={!ready || exporting || !project} style={btn}>
           {playing ? 'Pause' : 'Play'}
         </button>

@@ -42,6 +42,8 @@ export type AnalyticsEvent =
   | 'camera_changed'
   | 'style_changed'
   | 'project_saved'
+  | 'project_file_saved'
+  | 'project_file_opened'
   | 'link_copied'
   | 'export_started'
   | 'export_completed'
