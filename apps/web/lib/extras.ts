@@ -52,6 +52,8 @@ export interface ProjectExtras {
   /** Studio timings per stop and leg, ms; null means "work it out". */
   stopDwells?: (number | null)[];
   legDurations?: (number | null)[];
+  /** Per-leg vehicle and line colour, by the stop each leg leaves. */
+  legLooks?: ({ v?: string; c?: string } | null)[];
 }
 
 const VERSION = 1;
@@ -104,6 +106,11 @@ export function encodeExtras(e: ProjectExtras, defaults: { pin: PinAppearance; r
   if (e.travel) out.tx = e.travel;
   if (e.stopDwells?.some((d) => d !== null)) out.sd = e.stopDwells.map((d) => (d === null ? null : Math.round(d)));
   if (e.legDurations?.some((d) => d !== null)) out.ld = e.legDurations.map((d) => (d === null ? null : Math.round(d)));
+  // Photo vehicles stay out of links (the picture is a data URL).
+  const looks = (e.legLooks ?? []).map((l) =>
+    l && (l.v || l.c) ? { ...(l.v && !l.v.startsWith('photo:') ? { v: l.v } : {}), ...(l.c ? { c: l.c } : {}) } : null,
+  );
+  if (looks.some((l) => l && Object.keys(l).length)) out.lk = looks.map((l) => (l && Object.keys(l).length ? l : null));
   if (Object.keys(out).length === 1) return null;
   return toBase64Url(JSON.stringify(out));
 }
@@ -187,6 +194,17 @@ export function decodeExtras(raw: string | null, defaults: { pin: PinAppearance 
     Array.isArray(v) ? v.slice(0, 200).map((d) => (typeof d === 'number' && d > 0 ? Math.min(600000, d) : null)) : undefined;
   if (times(o.sd)) out.stopDwells = times(o.sd);
   if (times(o.ld)) out.legDurations = times(o.ld);
+  if (Array.isArray(o.lk)) {
+    out.legLooks = o.lk.slice(0, 200).map((l) => {
+      if (!l || typeof l !== 'object') return null;
+      const r = l as Record<string, unknown>;
+      const v = str(r.v, 40);
+      return {
+        ...(v && !v.startsWith('photo:') ? { v } : {}),
+        ...(typeof r.c === 'string' ? { c: normalizeColor(r.c, '#e8590c') } : {}),
+      };
+    });
+  }
   if (o.tx && typeof o.tx === 'object') {
     const t = o.tx as Record<string, unknown>;
     const corner = ['tl', 'tr', 'bl', 'br'].includes(t.counterCorner as string) ? (t.counterCorner as TravelExtras['counterCorner']) : 'tl';

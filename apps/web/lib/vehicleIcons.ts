@@ -67,6 +67,54 @@ const ICONS: Record<string, IconBuilder> = {
   walk: (c) => `
     <circle cx="32" cy="12" r="7" fill="${c}"/>
     ${stroke('M32 20 L32 38 M32 38 L24 56 M32 38 L41 56 M32 26 L21 32 M32 26 L43 32', c, 6)}`,
+  bus: (c) => `
+    <rect x="17" y="4" width="30" height="56" rx="6" fill="${c}" stroke="rgba(0,0,0,0.35)" stroke-width="1.5"/>
+    <rect x="21" y="9" width="22" height="8" rx="2" fill="rgba(255,255,255,0.8)"/>
+    <rect x="21" y="22" width="22" height="30" rx="2" fill="rgba(255,255,255,0.25)"/>
+    <rect x="21" y="54" width="22" height="3" rx="1" fill="rgba(255,255,255,0.5)"/>`,
+  van: (c) => `
+    <rect x="18" y="6" width="28" height="52" rx="8" fill="${c}" stroke="rgba(0,0,0,0.35)" stroke-width="1.5"/>
+    <path d="M22 18 L42 18 L40 11 L24 11 Z" fill="rgba(255,255,255,0.8)"/>
+    <rect x="22" y="26" width="20" height="26" rx="3" fill="rgba(255,255,255,0.9)"/>
+    <rect x="22" y="36" width="20" height="3" fill="${c}"/>`,
+  lorry: (c) => `
+    <rect x="19" y="4" width="26" height="15" rx="4" fill="${c}" stroke="rgba(0,0,0,0.35)" stroke-width="1.5"/>
+    <rect x="23" y="7" width="18" height="6" rx="1.5" fill="rgba(255,255,255,0.8)"/>
+    <rect x="16" y="21" width="32" height="39" rx="2" fill="#f1f3f5" stroke="rgba(0,0,0,0.35)" stroke-width="1.5"/>
+    <rect x="16" y="21" width="32" height="6" fill="${c}"/>`,
+  jet: (c) => `
+    <path d="M32 3 C35 3 36 8 36 14 L36 28 L56 40 L56 44 L36 38 L35 50 L42 56 L42 59 L32 57 L22 59 L22 56 L29 50 L28 38 L8 44 L8 40 L28 28 L28 14 C28 8 29 3 32 3 Z"
+      fill="#f8f9fa" stroke="rgba(0,0,0,0.4)" stroke-width="1.5" stroke-linejoin="round"/>
+    <path d="M36 28 L56 40 L56 44 L36 38 Z M28 28 L8 40 L8 44 L28 38 Z" fill="${c}"/>
+    <path d="M29.5 9 L34.5 9 L33.5 14 L30.5 14 Z" fill="#343a40"/>`,
+  heli: (c) => `
+    ${stroke('M8 14 L56 50 M56 14 L8 50', 'rgba(40,40,40,0.75)', 3)}
+    <ellipse cx="32" cy="30" rx="10" ry="14" fill="${c}" stroke="rgba(0,0,0,0.35)" stroke-width="1.5"/>
+    <rect x="30" y="42" width="4" height="18" rx="2" fill="${c}"/>
+    <ellipse cx="32" cy="24" rx="6" ry="5" fill="rgba(255,255,255,0.75)"/>
+    <circle cx="32" cy="32" r="2.5" fill="#333"/>`,
+  balloon: (c) => `
+    <path d="M32 4 C46 4 54 14 54 26 C54 38 42 44 38 48 L26 48 C22 44 10 38 10 26 C10 14 18 4 32 4 Z"
+      fill="${c}" stroke="rgba(0,0,0,0.35)" stroke-width="1.5"/>
+    <path d="M32 4 C26 12 25 34 28 48 M32 4 C38 12 39 34 36 48" fill="none" stroke="rgba(255,255,255,0.6)" stroke-width="2"/>
+    ${stroke('M27 48 L28 54 M37 48 L36 54', 'rgba(60,40,20,0.8)', 1.5)}
+    <rect x="26" y="54" width="12" height="8" rx="1.5" fill="#8d5a2b" stroke="rgba(0,0,0,0.4)" stroke-width="1"/>`,
+  steam: (c) => `
+    <rect x="20" y="16" width="24" height="44" rx="5" fill="${c}" stroke="rgba(0,0,0,0.35)" stroke-width="1.5"/>
+    <circle cx="32" cy="12" r="8" fill="#343a40" stroke="rgba(0,0,0,0.4)" stroke-width="1.5"/>
+    <circle cx="32" cy="12" r="3.5" fill="#868e96"/>
+    <rect x="23" y="44" width="18" height="13" rx="2" fill="rgba(0,0,0,0.35)"/>
+    <rect x="23" y="22" width="18" height="3" fill="rgba(255,255,255,0.5)"/>`,
+  sail: (c) => `
+    <path d="M32 4 L44 34 L44 48 Q32 60 20 48 L20 34 Z" fill="#8d5a2b" stroke="rgba(0,0,0,0.35)" stroke-width="1.5"/>
+    <path d="M31 10 L31 46 L14 40 Z" fill="${c}" stroke="rgba(0,0,0,0.3)" stroke-width="1"/>
+    <path d="M33 14 L33 44 L48 38 Z" fill="#f8f9fa" stroke="rgba(0,0,0,0.3)" stroke-width="1"/>`,
+  sleigh: (c) => `
+    ${stroke('M18 6 L18 50 Q18 60 26 58 M46 6 L46 50 Q46 60 38 58', '#c0a062', 3)}
+    <rect x="21" y="24" width="22" height="28" rx="5" fill="${c}" stroke="rgba(0,0,0,0.35)" stroke-width="1.5"/>
+    <rect x="24" y="40" width="16" height="9" rx="2" fill="#a0522d"/>
+    <circle cx="27" cy="10" r="4" fill="#8d5a2b"/><circle cx="37" cy="10" r="4" fill="#8d5a2b"/>
+    ${stroke('M27 14 L27 24 M37 14 L37 24', '#8d5a2b', 2)}`,
   dot: (c) => `
     <circle cx="32" cy="32" r="13" fill="#ffffff" stroke="${c}" stroke-width="7"/>`,
 };
@@ -74,13 +122,66 @@ const ICONS: Record<string, IconBuilder> = {
 export const VEHICLE_ICON_IDS = Object.keys(ICONS);
 
 /** Stable image id for an icon+colour pair. */
-export function vehicleImageId(icon: string, color: string): string {
-  return `mm-veh-${icon}-${color.replace(/[^a-z0-9]/gi, '')}`;
+export function vehicleImageId(icon: string, color: string, mirror = false): string {
+  // Emoji are not safe in an id everywhere; their code points are.
+  const key = icon.startsWith('emoji:')
+    ? `emoji-${[...icon.slice(6)].map((c) => c.codePointAt(0)!.toString(16)).join('-')}`
+    : icon;
+  return `mm-veh-${key}-${color.replace(/[^a-z0-9]/gi, '')}${mirror ? '-m' : ''}`;
 }
 
 function svgFor(icon: string, color: string): string {
   const build = ICONS[icon] ?? ICONS.dot!;
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${SIZE}" height="${SIZE}" viewBox="0 0 64 64">${build(color)}</svg>`;
+}
+
+/** Photos used as vehicles, by key. Data URLs are too big for the icon id. */
+const PHOTOS = new Map<string, string>();
+export function setVehiclePhoto(key: string, url: string): void {
+  PHOTOS.set(key, url);
+}
+
+/**
+ * Draw an emoji or a photo vehicle straight onto a canvas. Emoji vehicles
+ * mostly point left, so the mirrored copy is the one used when the vehicle
+ * travels to the right of the screen.
+ */
+async function rasteriseSpecial(icon: string, color: string, mirror: boolean): Promise<ImageData | null> {
+  const size = icon.startsWith('photo:') ? 96 : SIZE;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const g = canvas.getContext('2d', { willReadFrequently: true });
+  if (!g) return null;
+  if (icon.startsWith('emoji:')) {
+    if (mirror) {
+      g.translate(size, 0);
+      g.scale(-1, 1);
+    }
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.font = `${Math.round(size * 0.78)}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`;
+    g.fillText(icon.slice(6), size / 2, size / 2 + size * 0.04);
+  } else {
+    const url = PHOTOS.get(icon.slice(6));
+    if (!url) return null;
+    const res = await fetch(url);
+    const bitmap = await createImageBitmap(await res.blob());
+    const side = Math.min(bitmap.width, bitmap.height);
+    g.save();
+    g.beginPath();
+    g.arc(size / 2, size / 2, size / 2 - 3, 0, Math.PI * 2);
+    g.clip();
+    g.drawImage(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side, 0, 0, size, size);
+    g.restore();
+    g.lineWidth = 5;
+    g.strokeStyle = color;
+    g.beginPath();
+    g.arc(size / 2, size / 2, size / 2 - 3, 0, Math.PI * 2);
+    g.stroke();
+    bitmap.close();
+  }
+  return g.getImageData(0, 0, size, size);
 }
 
 /**
@@ -93,9 +194,15 @@ async function registerIcon(
   map: MLMap,
   icon: string,
   color: string,
+  mirror = false,
 ): Promise<void> {
-  const id = vehicleImageId(icon, color);
+  const id = vehicleImageId(icon, color, mirror);
   if (map.hasImage(id)) return;
+  if (icon.startsWith('emoji:') || icon.startsWith('photo:')) {
+    const data = await rasteriseSpecial(icon, color, mirror);
+    if (data && !map.hasImage(id)) map.addImage(id, data, { pixelRatio: 2 });
+    return;
+  }
 
   const svg = svgFor(icon, color);
   const url = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
@@ -138,6 +245,7 @@ export async function ensureVehicleIcons(
       seen.add(key);
       try {
         await registerIcon(map, icon, color);
+        if (icon.startsWith('emoji:')) await registerIcon(map, icon, color, true);
       } catch {
         /* keep going — the layer falls back to no icon */
       }

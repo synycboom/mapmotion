@@ -66,6 +66,11 @@ export interface VehicleConfig {
   color: string;
   /** Sprite scale multiplier. */
   size?: number;
+  /**
+   * Stays upright instead of turning with the road (a balloon, an emoji, a
+   * photo). Emoji are mirrored to face the way they travel.
+   */
+  upright?: boolean;
 }
 
 export interface RouteTrack {

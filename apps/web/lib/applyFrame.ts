@@ -297,12 +297,17 @@ export class FrameApplier {
           type: 'symbol',
           source: `vehicle-${r.id}`,
           layout: {
-            'icon-image': vehicleImageId(r.vehicle.icon, r.vehicle.color),
-            'icon-size': ['*', 0.55, ['coalesce', ['get', 'size'], 1]],
+            'icon-image': r.vehicle.icon.startsWith('emoji:')
+              ? ['case', ['==', ['get', 'mirror'], true],
+                  vehicleImageId(r.vehicle.icon, r.vehicle.color, true),
+                  vehicleImageId(r.vehicle.icon, r.vehicle.color)]
+              : vehicleImageId(r.vehicle.icon, r.vehicle.color),
+            'icon-size': ['*', r.vehicle.icon.startsWith('photo:') ? 0.42 : 0.55, ['coalesce', ['get', 'size'], 1]],
             // Rotate against the map so the vehicle keeps facing along the
-            // road even when the camera itself is rotating.
-            'icon-rotation-alignment': 'map',
-            'icon-rotate': ['coalesce', ['get', 'bearing'], 0],
+            // road even when the camera itself is rotating. Upright ones
+            // (a balloon, an emoji, a photo) stay level with the screen.
+            'icon-rotation-alignment': r.vehicle.upright ? 'viewport' : 'map',
+            'icon-rotate': r.vehicle.upright ? 0 : ['coalesce', ['get', 'bearing'], 0],
             'icon-allow-overlap': true,
             'icon-ignore-placement': true,
           },
@@ -525,6 +530,9 @@ export class FrameApplier {
                   bearing: vehicle.bearing,
                   opacity: vehicle.opacity,
                   size: vehicle.size,
+                  // Heading on screen: east of the camera's bearing means
+                  // travelling right, where a left-facing emoji is mirrored.
+                  mirror: (((vehicle.bearing - frame.camera.bearing) % 360) + 360) % 360 < 180,
                 },
                 geometry: { type: 'Point', coordinates: vehicle.coordinate },
               }

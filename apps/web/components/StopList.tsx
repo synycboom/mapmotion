@@ -3,6 +3,7 @@
 import { MAX_ZOOM, MIN_ZOOM, type LegMode, type TripStop } from '@mapmotion/engine';
 import type { LegMetrics, LegStatus } from '../lib/useLegRoutes';
 import { LegConnector } from './LegConnector';
+import { LegLook, type LegLookChange } from './LegLook';
 
 export function StopList({
   stops,
@@ -16,6 +17,8 @@ export function StopList({
   onSetLegMode,
   onSetStopZoom,
   onSetVia,
+  onSetLook,
+  routeColor = '#e8590c',
 }: {
   stops: TripStop[];
   legModes: LegMode[];
@@ -31,6 +34,9 @@ export function StopList({
   onSetStopZoom: (i: number, zoom: number | null) => void;
   /** Turn a middle stop into a waypoint the route only passes through. */
   onSetVia?: (i: number, via: boolean) => void;
+  /** Change the vehicle or colour of the leg leaving stop i. */
+  onSetLook?: (leg: number, change: LegLookChange) => void;
+  routeColor?: string;
 }) {
   let number = 0;
   if (stops.length === 0) {
@@ -133,6 +139,9 @@ export function StopList({
                 metrics={legMetrics[i] ?? null}
                 onSet={onSetLegMode}
               />
+            )}
+            {i < stops.length - 1 && onSetLook && (
+              <LegLook index={i} from={s} routeColor={routeColor} onChange={onSetLook} />
             )}
           </li>
         ))}

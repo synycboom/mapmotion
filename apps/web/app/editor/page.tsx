@@ -55,6 +55,8 @@ import { AudioPanel } from '../../components/AudioPanel';
 import { AudioPreview, type AudioSource } from '../../lib/audioSource';
 import { PlaceSearch } from '../../components/PlaceSearch';
 import { StopPlacer } from '../../components/StopPlacer';
+import type { LegLookChange } from '../../components/LegLook';
+import { setVehiclePhoto } from '../../lib/vehicleIcons';
 import { nameForPoint } from '../../lib/nameAt';
 import { StopList } from '../../components/StopList';
 import { useLegRoutes } from '../../lib/useLegRoutes';
@@ -341,6 +343,10 @@ export default function Editor() {
   /** The compiled trip, without notes — recomputed whenever the inputs change. */
   const baseProject = useMemo<Project | null>(() => {
     if (stops.length < 2) return null;
+    // Photo vehicles: the icon id carries a key, the picture lives here.
+    for (const st of stops) {
+      if (st.legPhoto && st.legVehicle?.startsWith('photo:')) setVehiclePhoto(st.legVehicle.slice(6), st.legPhoto);
+    }
     const out = mapDims;
     const compiled = compileTrip('Trip', stops, {
       format: { width: out.width, height: out.height, fps },
@@ -500,7 +506,13 @@ export default function Editor() {
       speed: 1,
       res: 1,
     });
-    setStops(initial.stops);
+    const extrasEarly = decodeExtras(params.get('x'), { pin: DEFAULT_PIN });
+    setStops(
+      initial.stops.map((st, i) => {
+        const l = extrasEarly.legLooks?.[i];
+        return l ? { ...st, ...(l.v ? { legVehicle: l.v } : {}), ...(l.c ? { legColor: l.c } : {}) } : st;
+      }),
+    );
     setLegModes(initial.legModes);
     setAppearance(initial.appearance);
     setCamera(initial.camera);
@@ -838,6 +850,7 @@ export default function Editor() {
         travel: JSON.stringify(extras) === JSON.stringify(DEFAULT_EXTRAS) ? undefined : extras,
         stopDwells,
         legDurations,
+        legLooks: stops.map((st) => (st.legVehicle || st.legColor ? { v: st.legVehicle, c: st.legColor } : null)),
       },
       { pin: DEFAULT_PIN, routeColor: DEFAULT_ROUTE_COLOR },
     );
@@ -1458,7 +1471,37 @@ export default function Editor() {
 
   /** Make stop i a waypoint (the route passes through) or a real stop again. */
   const setStopVia = (i: number, via: boolean) =>
-    setStops((prev) => prev.map((s, j) => (j === i ? (via ? { ...s, via: true } : { name: s.name, coordinate: s.coordinate }) : s)));
+    setStops((prev) =>
+      prev.map((s, j) => {
+        if (j !== i) return s;
+        const { via: _old, ...rest } = s;
+        return via ? { ...rest, via: true } : rest;
+      }),
+    );
+
+  /** Vehicle, photo and colour of leg `leg`, stored on the stop it leaves. */
+  const setLegLook = (leg: number, change: LegLookChange) => {
+    trackOnce('project_edited', { via: 'leg-look' });
+    setStops((prev) =>
+      prev.map((s, j) => {
+        if (j !== leg) return s;
+        const next: TripStop = { ...s };
+        if (change.legVehicle !== undefined) {
+          if (change.legVehicle === 'auto') delete next.legVehicle;
+          else next.legVehicle = change.legVehicle;
+        }
+        if (change.legColor !== undefined) {
+          if (change.legColor === null) delete next.legColor;
+          else next.legColor = change.legColor;
+        }
+        if (change.legPhoto !== undefined) {
+          if (change.legPhoto === null) delete next.legPhoto;
+          else next.legPhoto = change.legPhoto;
+        }
+        return next;
+      }),
+    );
+  };
 
   const addStop = (hit: PlaceHit) => {
     // Once per session: the funnel step is "did they make it theirs at all",
@@ -2165,6 +2208,8 @@ export default function Editor() {
             onSetLegMode={setLegMode}
             onSetStopZoom={setStopZoom}
             onSetVia={setStopVia}
+            onSetLook={setLegLook}
+            routeColor={routeColor}
           />
         </>
       ),
