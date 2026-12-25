@@ -143,6 +143,11 @@ export interface TripOptions {
   subtitle?: string | null;
   /** Repeat the title as an end card. */
   outro?: boolean;
+  /**
+   * Extra time after the last stop, ms: the final frame holds this long
+   * (and the recap's closing card shows during it).
+   */
+  endHoldMs?: number;
   /** Title text colour and the band behind it (`#rrggbbaa` allowed). */
   titleColor?: string;
   titleScrim?: string;
@@ -377,14 +382,14 @@ export function compileTrip(
     height: 1080,
     fps: 30,
     ...opts.format,
-    durationMs: opts.format?.durationMs ?? t + 400,
+    durationMs: opts.format?.durationMs ?? t + 400 + Math.max(0, Math.min(15000, opts.endHoldMs ?? 0)),
   };
 
   // Regions are timed as a fraction of the whole video rather than in ms,
   // because the video's length isn't known until every leg has been laid out
   // — and a highlight is almost always "from the start" or "when we get
   // there", not "at 4,200ms".
-  const totalMs = opts.format?.durationMs ?? t + 400;
+  const totalMs = format.durationMs;
   const regions: RegionTrack[] = (opts.regions ?? []).map((r, i) => ({
     id: `region-${i}`,
     codes: resolveRegionSelection(r.selection),

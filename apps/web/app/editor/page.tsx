@@ -81,6 +81,15 @@ import { DEFAULT_EXTRAS, drawHud, type TravelExtras } from '../../lib/drawHud';
 import { CORNERS, cornerInset, isCorner, type Corner } from '../../lib/layout';
 import { opaqueHex } from '../../lib/color';
 import { decodeExtras, encodeExtras, type AnnotationExtra } from '../../lib/extras';
+import { countryVisits, recapTotals } from '@mapmotion/engine';
+import { loadCountries, type CountryCollection } from '../../lib/countries';
+import { alpha2, makeCountryLookup } from '../../lib/countryLookup';
+import { ensureFlags } from '../../lib/flags';
+import type { RecapData } from '../../lib/drawRecap';
+
+/** How long the recap's closing card plays after the last stop. */
+const RECAP_CARD_MS = 4500;
+const RECAP_PASTELS = ['#ffadad', '#ffd6a5', '#fdffb6', '#caffbf', '#9bf6ff', '#a0c4ff', '#bdb2ff', '#ffc6ff', '#b5ead7', '#ffdac1'];
 
 /** The route colour every trip starts with. */
 const DEFAULT_ROUTE_COLOR = '#e8590c';
@@ -378,6 +387,9 @@ export default function Editor() {
       titleColor: titleColor === DEFAULT_TITLE_COLOR ? undefined : titleColor,
       titleScrim: titleScrim === DEFAULT_TITLE_SCRIM ? undefined : titleScrim,
       regions,
+      // The recap's closing card, and any extra hold asked for, play after
+      // the last stop.
+      endHoldMs: Math.max(extras.recap && extras.recapCard !== false ? RECAP_CARD_MS : 0, (extras.holdEnd ?? 0) * 1000),
     });
     if (audio) compiled.audio = audio.track;
     return compiled;
@@ -408,8 +420,43 @@ export default function Editor() {
     extras.popLabels,
     extras.vehicle,
     extras.vehicleSize,
+    extras.recap,
+    extras.recapCard,
+    extras.holdEnd,
     legMetrics,
   ]);
+
+  // ---- Year recap: countries reached, flags, totals ----
+  const [countryData, setCountryData] = useState<CountryCollection | null>(null);
+  useEffect(() => {
+    if (!extras.recap || countryData) return;
+    void loadCountries().then((c) => c && setCountryData(c));
+  }, [extras.recap, countryData]);
+  const recapData = useMemo<RecapData | null>(() => {
+    if (!extras.recap || !baseProject || !countryData) return null;
+    const visits = countryVisits(baseProject, makeCountryLookup(countryData));
+    const a2: Record<string, string> = {};
+    for (const v of visits) a2[v.code] = alpha2(countryData, v.code);
+    const durationMs = baseProject.format.durationMs;
+    return {
+      visits,
+      a2,
+      totals: recapTotals(baseProject, visits, {
+        km: extras.recapKm,
+        countries: extras.recapCountries,
+        flights: extras.recapFlights,
+        places: extras.recapPlaces,
+      }),
+      cardFromMs: extras.recapCard !== false ? durationMs - RECAP_CARD_MS + 300 : Infinity,
+      durationMs,
+    };
+  }, [baseProject, countryData, extras.recap, extras.recapCard, extras.recapKm, extras.recapCountries, extras.recapFlights, extras.recapPlaces]);
+  const recapRef = useRef<RecapData | null>(null);
+  recapRef.current = recapData;
+  useEffect(() => {
+    if (recapData) void ensureFlags(Object.values(recapData.a2)).then(() => seek(playheadRef.current));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [recapData]);
 
   /**
    * The compiled scene: the trip plus its notes. Notes are attached after
@@ -451,8 +498,25 @@ export default function Editor() {
         fillOpacity: a.fillOpacity,
         dashed: a.dashed,
       })) as Annotation[];
+    // Countries light up as the route reaches them.
+    if (recapData && extras.recapLightUp !== false) {
+      const single = extras.recapPalette === 'single';
+      compiled.regions = [
+        ...(compiled.regions ?? []),
+        ...recapData.visits.map((v, i) => ({
+          id: `recap-${v.code}`,
+          codes: [v.code],
+          fillColor: single ? routeColor : RECAP_PASTELS[i % RECAP_PASTELS.length]!,
+          fillOpacity: 0.45,
+          lineColor: '#ffffff',
+          lineWidth: 1,
+          enterMs: Math.max(0, Math.round(v.tMs)),
+          enterDurationMs: 500,
+        })),
+      ];
+    }
     return compiled;
-  }, [baseProject, annotations]);
+  }, [baseProject, annotations, recapData, extras.recapLightUp, extras.recapPalette, routeColor]);
 
   /**
    * What automatic framing would choose for each stop — shown as the
@@ -979,6 +1043,7 @@ export default function Editor() {
         },
         extrasRef.current,
         box,
+        recapRef.current,
       );
     }
     drawTitles(ctx, titles, w, h, { scrim: backdropRef.current === 'map' });
@@ -1366,11 +1431,11 @@ export default function Editor() {
       }
       const res = await exportVideo(map, applier, proj, {
         scale: outScale,
-        overlay: extras.counter || extras.popLabels
-          ? (ctx, frame, tMs, w, h, place, box) => drawHud(ctx, proj, frame, tMs, w, h, place, extras, box)
+        overlay: extras.counter || extras.popLabels || (extras.recap && recapRef.current)
+          ? (ctx, frame, tMs, w, h, place, box) => drawHud(ctx, proj, frame, tMs, w, h, place, extras, box, recapRef.current)
           : undefined,
         format: exportFormat,
-        watermark: 'MAPMOTION',
+        watermark: extras.noMark ? undefined : 'MAPMOTION',
         // On a green screen the basemap isn't in the video, so its credit
         // goes too; road routes still credit the OpenStreetMap data.
         attribution: creditText,
@@ -2316,6 +2381,104 @@ export default function Editor() {
               Road legs use the router's distance and driving time; flights, trains and boats use typical speeds.
             </p>
           </div>
+          <div style={{ marginBottom: 14 }} data-testid="recap-panel">
+            <Label>Year recap</Label>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12 }}>
+              <input
+                data-testid="recap-toggle"
+                type="checkbox"
+                checked={!!extras.recap}
+                disabled={exporting}
+                onChange={(e) => {
+                  const on = e.target.checked;
+                  setExtras((x) => ({ ...x, recap: on }));
+                  if (on && !title.trim()) setTitle(`My ${new Date().getFullYear()} in travel`);
+                }}
+              />
+              Count countries with their flags, and end on a card with the totals
+            </label>
+            {extras.recap && (
+              <div style={{ margin: '6px 0 0 22px', display: 'grid', gap: 5, fontSize: 11 }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <input data-testid="recap-lightup" type="checkbox" checked={extras.recapLightUp !== false} disabled={exporting}
+                    onChange={(e) => setExtras((x) => ({ ...x, recapLightUp: e.target.checked }))} />
+                  Countries light up as the route reaches them
+                </label>
+                {extras.recapLightUp !== false && (
+                  <div style={{ display: 'flex', gap: 4, marginLeft: 20 }}>
+                    {(['pastel', 'single'] as const).map((pal) => (
+                      <button key={pal} data-testid={`recap-palette-${pal}`} aria-pressed={(extras.recapPalette ?? 'pastel') === pal} disabled={exporting}
+                        onClick={() => setExtras((x) => ({ ...x, recapPalette: pal }))}
+                        style={{ ...btn, padding: '2px 8px', fontSize: 11, background: (extras.recapPalette ?? 'pastel') === pal ? '#e8590c' : '#1c2a42' }}>
+                        {pal === 'pastel' ? 'A colour each' : 'Route colour'}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <input data-testid="recap-card" type="checkbox" checked={extras.recapCard !== false} disabled={exporting}
+                    onChange={(e) => setExtras((x) => ({ ...x, recapCard: e.target.checked }))} />
+                  Closing card: distance, countries, share of the world, flights
+                </label>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <input data-testid="recap-board" type="checkbox" checked={!!extras.recapBoard} disabled={exporting}
+                    onChange={(e) => setExtras((x) => ({ ...x, recapBoard: e.target.checked }))} />
+                  Departures-board numbers
+                </label>
+                <div style={{ opacity: 0.6, marginTop: 2 }}>
+                  Your own numbers (leave blank to count from the map):
+                </div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                  {([
+                    ['recapKm', extras.units === 'mi' ? 'km (shown in mi)' : 'km'],
+                    ['recapCountries', 'countries'],
+                    ['recapFlights', 'flights'],
+                    ['recapPlaces', 'places'],
+                  ] as const).map(([key, label]) => (
+                    <label key={key} style={{ display: 'flex', alignItems: 'center', gap: 3 }}>
+                      <input
+                        data-testid={`recap-${key}`}
+                        type="number"
+                        min={0}
+                        inputMode="numeric"
+                        value={extras[key] ?? ''}
+                        placeholder={key === 'recapKm' ? String(Math.round((recapData?.totals.meters ?? 0) / 1000)) : String(recapData?.totals[{ recapCountries: 'countries', recapFlights: 'flights', recapPlaces: 'places' }[key as 'recapCountries'] as 'countries'] ?? '')}
+                        disabled={exporting}
+                        onChange={(e) => {
+                          const v = e.target.value === '' ? null : Number(e.target.value);
+                          setExtras((x) => ({ ...x, [key]: v === null || !Number.isFinite(v) ? null : v }));
+                        }}
+                        style={{ width: 62, background: '#111c2e', color: '#e6edf5', border: '1px solid #34496b', borderRadius: 4, fontSize: 11, padding: '2px 4px' }}
+                      />
+                      {label}
+                    </label>
+                  ))}
+                </div>
+                {recapData && (
+                  <div data-testid="recap-summary" style={{ opacity: 0.6 }}>
+                    This trip reaches {recapData.visits.length} {recapData.visits.length === 1 ? 'country' : 'countries'}.
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+          <div style={{ marginBottom: 14 }}>
+            <Label>Hold the last frame</Label>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 11 }}>
+              <input
+                data-testid="hold-end"
+                type="range"
+                min={0}
+                max={10}
+                step={0.5}
+                value={extras.holdEnd ?? 0}
+                disabled={exporting}
+                onChange={(e) => setExtras((x) => ({ ...x, holdEnd: Number(e.target.value) }))}
+                style={{ flex: 1 }}
+              />
+              <span style={{ minWidth: 34 }}>{(extras.holdEnd ?? 0).toFixed(1)} s</span>
+            </div>
+          </div>
           <div>
             <Label>Marker style</Label>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
@@ -2558,6 +2721,16 @@ export default function Editor() {
       hint: 'Format, speed and saved projects',
       content: (
         <>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, marginBottom: 12 }}>
+            <input
+              data-testid="no-mark"
+              type="checkbox"
+              checked={!extras.noMark}
+              disabled={exporting}
+              onChange={(e) => setExtras((x) => ({ ...x, noMark: !e.target.checked }))}
+            />
+            Small MapMotion mark in the corner of the video
+          </label>
           <div data-testid="credit-panel" style={{ marginBottom: 14 }}>
             <Label>Map credit</Label>
             <div style={{ display: 'flex', gap: 6 }}>
