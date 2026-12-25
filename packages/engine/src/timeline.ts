@@ -276,3 +276,87 @@ export function timelineTrips(segs: readonly TimelineSegment[], opts: TripOption
   const maxStops = opts.maxStops ?? 40;
   return trips.map((t) => (t.stops.length > maxStops ? { ...t, stops: t.stops.slice(0, maxStops), legModes: t.legModes.slice(0, maxStops - 1) } : t));
 }
+
+// ---------------------------------------------------------------------------
+// Days by country, for stay calculators and the Timeline analyzer
+// ---------------------------------------------------------------------------
+
+const DAY_MS = 86_400_000;
+const isoOf = (ms: number) => new Date(Math.floor(ms / DAY_MS) * DAY_MS).toISOString().slice(0, 10);
+
+/**
+ * Which countries each calendar day (UTC) was spent in, from the visits
+ * (a visit spanning several days counts for each of them). Days with no
+ * visit are left out.
+ */
+export function countryDays(segs: readonly TimelineSegment[], lookup: (ll: LngLat) => string | null): Map<string, Set<string>> {
+  const out = new Map<string, Set<string>>();
+  for (const s of segs) {
+    if (s.kind !== 'visit') continue;
+    const c = lookup(s.coordinate);
+    if (!c) continue;
+    const first = Math.floor(s.startMs / DAY_MS);
+    const last = Math.floor(Math.max(s.startMs, s.endMs - 1) / DAY_MS);
+    for (let d = first; d <= Math.min(last, first + 400); d++) {
+      const key = isoOf(d * DAY_MS);
+      const set = out.get(key) ?? new Set<string>();
+      set.add(c);
+      out.set(key, set);
+    }
+  }
+  return out;
+}
+
+/** Runs of consecutive days spent in any of `area`, as stays. */
+export function staysIn(days: Map<string, Set<string>>, area: readonly string[]): { entry: string; exit: string }[] {
+  const inArea = [...days.entries()].filter(([, cs]) => [...cs].some((c) => area.includes(c))).map(([d]) => Math.round(Date.parse(d) / DAY_MS)).sort((a, b) => a - b);
+  const stays: { entry: string; exit: string }[] = [];
+  let start: number | null = null;
+  let prev = -Infinity;
+  for (const d of inArea) {
+    if (start === null) start = d;
+    else if (d > prev + 1) {
+      stays.push({ entry: isoOf(start * DAY_MS), exit: isoOf(prev * DAY_MS) });
+      start = d;
+    }
+    prev = d;
+  }
+  if (start !== null) stays.push({ entry: isoOf(start * DAY_MS), exit: isoOf(prev * DAY_MS) });
+  return stays;
+}
+
+export interface YearSummary {
+  year: number;
+  /** Days with at least one visit outside the home country. */
+  daysAbroad: number;
+  /** Times the country of consecutive visits changed. */
+  borderCrossings: number;
+  /** Countries visited that year, in order of first visit. */
+  countries: string[];
+}
+
+/** Per-year days abroad, border crossings and countries. Home may be null ("just map my travels"). */
+export function timelineYearSummaries(segs: readonly TimelineSegment[], lookup: (ll: LngLat) => string | null, home: string | null): YearSummary[] {
+  const by = new Map<number, YearSummary>();
+  const get = (y: number) => {
+    let s = by.get(y);
+    if (!s) by.set(y, (s = { year: y, daysAbroad: 0, borderCrossings: 0, countries: [] }));
+    return s;
+  };
+  let last: string | null = null;
+  for (const s of segs) {
+    if (s.kind !== 'visit') continue;
+    const c = lookup(s.coordinate);
+    if (!c) continue;
+    const y = get(new Date(s.startMs).getUTCFullYear());
+    if (!y.countries.includes(c)) y.countries.push(c);
+    if (last && c !== last) y.borderCrossings++;
+    last = c;
+  }
+  for (const [day, cs] of countryDays(segs, lookup)) {
+    if (home && [...cs].every((c) => c === home)) continue;
+    if (!home) continue;
+    get(Number(day.slice(0, 4))).daysAbroad++;
+  }
+  return [...by.values()].sort((a, b) => a.year - b.year);
+}
