@@ -1,6 +1,6 @@
 'use client';
 
-import { LABEL_CATEGORIES, type LabelCategory } from '../lib/mapAppearance';
+import { LABEL_CATEGORIES, LABEL_DENSITIES, LABEL_LANGUAGES, type LabelCategory } from '../lib/mapAppearance';
 import type { MapAppearance } from '../lib/urlState';
 
 /**
@@ -151,6 +151,46 @@ export function AppearancePanel({
           {appearance.pitch === 0 ? '· add tilt in Camera to see it' : ''}
         </span>
       </label>
+      <div style={{ marginTop: 12, display: 'grid', gap: 6, fontSize: 12 }}>
+        <div>
+          <span style={{ fontSize: 11, opacity: 0.55 }}>Place names</span>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 4 }}>
+            {LABEL_DENSITIES.map((d) => {
+              const on = (appearance.labelDensity ?? 'all') === d.id;
+              return (
+                <button
+                  key={d.id}
+                  data-testid={`density-${d.id}`}
+                  aria-pressed={on}
+                  disabled={disabled}
+                  onClick={() => set('labelDensity', d.id)}
+                  style={{ background: on ? '#e8590c' : '#1c2a42', color: '#e6edf5', border: `1px solid ${on ? '#e8590c' : '#34496b'}`, borderRadius: 999, padding: '2px 9px', fontSize: 11, cursor: 'pointer' }}
+                >
+                  {d.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+        <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <span style={{ fontSize: 11, opacity: 0.55 }}>Name language</span>
+          <select
+            data-testid="label-lang"
+            value={appearance.labelLang ?? 'default'}
+            disabled={disabled}
+            onChange={(e) => set('labelLang', e.target.value)}
+            style={{ background: '#111c2e', color: '#e6edf5', border: '1px solid #34496b', borderRadius: 4, fontSize: 12 }}
+          >
+            {LABEL_LANGUAGES.map((l) => (
+              <option key={l.id} value={l.id}>{l.label}</option>
+            ))}
+          </select>
+        </label>
+        <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <input data-testid="grid-toggle" type="checkbox" checked={!!appearance.grid} disabled={disabled} onChange={(e) => set('grid', e.target.checked)} />
+          Latitude and longitude grid
+        </label>
+      </div>
     </div>
   );
 }

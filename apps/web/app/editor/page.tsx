@@ -70,6 +70,9 @@ import { ProjectLibrary } from '../../components/ProjectLibrary';
 import { AppearancePanel } from '../../components/AppearancePanel';
 import {
   applyLabelVisibility,
+  applyLabelDensity,
+  applyLabelLanguage,
+  applyGrid,
   applyProjection,
   applyTerrain,
   countLabelLayers,
@@ -390,6 +393,7 @@ export default function Editor() {
       regions,
       // The recap's closing card, and any extra hold asked for, play after
       // the last stop.
+      flightShadow: extras.flightShadow,
       endHoldMs: Math.max(extras.recap && extras.recapCard !== false ? RECAP_CARD_MS : 0, (extras.holdEnd ?? 0) * 1000),
     });
     if (audio) compiled.audio = audio.track;
@@ -424,6 +428,7 @@ export default function Editor() {
     extras.recap,
     extras.recapCard,
     extras.holdEnd,
+    extras.flightShadow,
     legMetrics,
   ]);
 
@@ -863,6 +868,9 @@ export default function Editor() {
       // for a green screen, so the switches and the backdrop never fight.
       setBasemapHidden(map, false);
       applyLabelVisibility(map, next.labels);
+      applyLabelDensity(map, next.labelDensity);
+      applyLabelLanguage(map, next.labelLang);
+      applyGrid(map, next.grid);
       applyProjection(map, next.projection);
       applyTerrain(map, next.terrain);
       setLayerCounts(countLabelLayers(map));
@@ -1432,7 +1440,7 @@ export default function Editor() {
       }
       const res = await exportVideo(map, applier, proj, {
         scale: outScale,
-        overlay: extras.counter || extras.popLabels || (extras.recap && recapRef.current)
+        overlay: extras.counter || extras.popLabels || extras.clouds || (extras.recap && recapRef.current)
           ? (ctx, frame, tMs, w, h, place, box) => drawHud(ctx, proj, frame, tMs, w, h, place, extras, box, recapRef.current)
           : undefined,
         format: exportFormat,
@@ -2402,6 +2410,19 @@ export default function Editor() {
             <p style={{ fontSize: 10, opacity: 0.45, margin: '5px 0 0' }}>
               Road legs use the router's distance and driving time; flights, trains and boats use typical speeds.
             </p>
+          </div>
+          <div style={{ marginBottom: 14 }}>
+            <Label>Sky</Label>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12 }}>
+              <input data-testid="extra-clouds" type="checkbox" checked={!!extras.clouds} disabled={exporting}
+                onChange={(e) => setExtras((x) => ({ ...x, clouds: e.target.checked }))} />
+              Clouds drifting over the map
+            </label>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, marginTop: 4 }}>
+              <input data-testid="extra-flight-shadow" type="checkbox" checked={!!extras.flightShadow} disabled={exporting}
+                onChange={(e) => setExtras((x) => ({ ...x, flightShadow: e.target.checked }))} />
+              Lift flights off the map with a shadow
+            </label>
           </div>
           <div style={{ marginBottom: 14 }} data-testid="recap-panel">
             <Label>Year recap</Label>

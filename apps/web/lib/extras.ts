@@ -216,6 +216,8 @@ export function decodeExtras(raw: string | null, defaults: { pin: PinAppearance 
       vehicle: t.vehicle !== false,
       vehicleSize: num(t.vehicleSize, 0.6, 2, 1),
       ...(t.noMark === true ? { noMark: true } : {}),
+      ...(t.clouds === true ? { clouds: true } : {}),
+      ...(t.flightShadow === true ? { flightShadow: true } : {}),
       ...(typeof t.holdEnd === 'number' ? { holdEnd: num(t.holdEnd, 0, 10, 0) } : {}),
       ...(t.recap === true ? { recap: true } : {}),
       ...(typeof t.recapLightUp === 'boolean' ? { recapLightUp: t.recapLightUp } : {}),

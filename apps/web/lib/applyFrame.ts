@@ -278,6 +278,22 @@ export class FrameApplier {
         type: 'geojson',
         data: emptyLine(),
       });
+      if (r.shadow) {
+        // A blurred copy, nudged down and to the side, so the flight line
+        // reads as floating above the map.
+        this.addLayer({
+          id: `route-line-shadow-${r.id}`,
+          type: 'line',
+          source: `route-${r.id}`,
+          layout: { 'line-cap': 'round', 'line-join': 'round' },
+          paint: {
+            'line-color': 'rgba(0,0,0,0.38)',
+            'line-width': (r.widthPx ?? 4) + 1.5,
+            'line-blur': 4,
+            'line-translate': [7, 11],
+          },
+        });
+      }
       this.addLayer({
         id: `route-line-${r.id}`,
         type: 'line',

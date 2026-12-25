@@ -91,6 +91,8 @@ export interface RouteTrack {
   easing?: EasingId;
   color?: string;
   widthPx?: number;
+  /** Lifted off the map with a soft shadow below (flights). */
+  shadow?: boolean;
 }
 
 export interface MarkerTrack {
