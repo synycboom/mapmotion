@@ -50,6 +50,7 @@ export type AnalyticsEvent =
   | 'beat_snapped'
   | 'length_fitted'
   | 'photos_imported'
+  | 'timeline_imported'
   | 'region_added'
   | 'annotation_added';
 

@@ -55,6 +55,7 @@ import { AudioPanel } from '../../components/AudioPanel';
 import { AudioPreview, type AudioSource } from '../../lib/audioSource';
 import { PlaceSearch } from '../../components/PlaceSearch';
 import { StopPlacer } from '../../components/StopPlacer';
+import { TimelineImport, type TimelinePick } from '../../components/TimelineImport';
 import type { LegLookChange } from '../../components/LegLook';
 import { setVehiclePhoto } from '../../lib/vehicleIcons';
 import { nameForPoint } from '../../lib/nameAt';
@@ -1683,6 +1684,26 @@ export default function Editor() {
    * starting a project, not adding to the Bangkok-Tokyo demo, and merging the
    * two would produce a trip nobody took.
    */
+  const importTimeline = (pick: TimelinePick) => {
+    setStops(pick.stops);
+    const legs = Math.max(0, pick.stops.length - 1);
+    setLegModes(Array.from({ length: legs }, (_, i) => (pick.legModes[i] ?? 'air') as LegMode));
+    setTrackGeometries(Array.from({ length: legs }, () => null));
+    setLegDurations(Array.from({ length: legs }, () => null));
+    setStopDwells([]);
+    editStopZooms(() => []);
+    editPinOverrides(() => []);
+    setSelected(null);
+    playheadRef.current = 0;
+    setPlayheadMs(0);
+    if (pick.recap) {
+      setExtras((x) => ({ ...x, recap: true }));
+      setTitle(`My ${pick.year ?? new Date().getFullYear()} in travel`);
+    }
+    trackOnce('project_edited', { via: 'timeline' });
+    track('timeline_imported', { stops: pick.stops.length, recap: pick.recap });
+  };
+
   const importPhotoTrip = (result: ImportedPhotos) => {
     setStops(result.stops.map((s) => ({ ...s, coordinate: [...s.coordinate] as LngLat })));
     const legs = Math.max(0, result.stops.length - 1);
@@ -2261,6 +2282,7 @@ export default function Editor() {
           </button>
           <PhotoImport onImport={importPhotoTrip} disabled={exporting} />
           <TrackImport onImport={importGpx} />
+          <TimelineImport onImport={importTimeline} disabled={exporting} />
           <StopList
             stops={stops}
             legModes={legModes}
