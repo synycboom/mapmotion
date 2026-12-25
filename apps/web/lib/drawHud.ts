@@ -8,6 +8,7 @@ import {
   type Project,
 } from '@mapmotion/engine';
 import type { Corner } from './layout';
+import { drawRecap, type RecapData } from './drawRecap';
 
 /**
  * Travel extras on the 2D overlay: the distance and time counter, and the
@@ -23,6 +24,24 @@ export interface TravelExtras {
   vehicle: boolean;
   /** Vehicle size multiplier, 0.6–2. */
   vehicleSize: number;
+  /** Year recap: country counter with flags and a closing totals card. */
+  recap?: boolean;
+  /** Light up each country as the route reaches it. */
+  recapLightUp?: boolean;
+  /** One colour for every country, or a different pastel for each. */
+  recapPalette?: 'single' | 'pastel';
+  recapCard?: boolean;
+  /** Split-flap "departures board" numbers. */
+  recapBoard?: boolean;
+  /** Your own figures for the card, when the map's count isn't the whole story. */
+  recapKm?: number | null;
+  recapCountries?: number | null;
+  recapFlights?: number | null;
+  recapPlaces?: number | null;
+  /** Leave the MapMotion mark off the exported video. */
+  noMark?: boolean;
+  /** Seconds to hold the final frame after the last stop. */
+  holdEnd?: number;
 }
 
 export const DEFAULT_EXTRAS: TravelExtras = {
@@ -48,10 +67,24 @@ export function drawHud(
   extras: TravelExtras,
   /** Where the map sits on this canvas (a corner card, or the whole frame). */
   mapBox?: { x: number; y: number; w: number; h: number },
+  recap?: RecapData | null,
 ): void {
   const unit = Math.min(width, height);
-  if (extras.popLabels) drawPopLabels(ctx, project, tMs, place, unit, mapBox ?? { x: 0, y: 0, w: width, h: height });
-  if (extras.counter && project.routes.length) drawCounter(ctx, project, frame, width, height, unit, extras);
+  const onCard = !!(extras.recap && recap && extras.recapCard !== false && tMs >= recap.cardFromMs);
+  if (extras.popLabels && !onCard) drawPopLabels(ctx, project, tMs, place, unit, mapBox ?? { x: 0, y: 0, w: width, h: height });
+  if (extras.counter && project.routes.length && !onCard) drawCounter(ctx, project, frame, width, height, unit, extras);
+  if (extras.recap && recap) {
+    const size = Math.round(unit * 0.034);
+    const counterH = Math.round(size * 0.55) * 2 + Math.round(size * 0.62) + size * 1.15;
+    drawRecap(ctx, recap, {
+      counter: true,
+      card: extras.recapCard !== false,
+      board: extras.recapBoard === true,
+      units: extras.units,
+      corner: extras.counterCorner,
+      below: extras.counter ? counterH + Math.round(unit * 0.012) : 0,
+    }, tMs, width, height);
+  }
 }
 
 function drawCounter(

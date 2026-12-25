@@ -17,3 +17,4 @@ export * from './regions';
 export * from './annotate';
 export * from './director';
 export * from './hud';
+export * from './recap';

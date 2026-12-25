@@ -215,6 +215,17 @@ export function decodeExtras(raw: string | null, defaults: { pin: PinAppearance 
       popLabels: t.popLabels === true,
       vehicle: t.vehicle !== false,
       vehicleSize: num(t.vehicleSize, 0.6, 2, 1),
+      ...(t.noMark === true ? { noMark: true } : {}),
+      ...(typeof t.holdEnd === 'number' ? { holdEnd: num(t.holdEnd, 0, 10, 0) } : {}),
+      ...(t.recap === true ? { recap: true } : {}),
+      ...(typeof t.recapLightUp === 'boolean' ? { recapLightUp: t.recapLightUp } : {}),
+      ...(t.recapPalette === 'single' || t.recapPalette === 'pastel' ? { recapPalette: t.recapPalette } : {}),
+      ...(typeof t.recapCard === 'boolean' ? { recapCard: t.recapCard } : {}),
+      ...(t.recapBoard === true ? { recapBoard: true } : {}),
+      ...(typeof t.recapKm === 'number' ? { recapKm: num(t.recapKm, 0, 1e7, 0) } : {}),
+      ...(typeof t.recapCountries === 'number' ? { recapCountries: num(t.recapCountries, 0, 300, 0) } : {}),
+      ...(typeof t.recapFlights === 'number' ? { recapFlights: num(t.recapFlights, 0, 10000, 0) } : {}),
+      ...(typeof t.recapPlaces === 'number' ? { recapPlaces: num(t.recapPlaces, 0, 10000, 0) } : {}),
     };
   }
   return out;
