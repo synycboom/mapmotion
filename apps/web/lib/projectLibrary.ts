@@ -52,8 +52,8 @@ export interface SavedProject {
   /** Corner map position, or null for the full frame. */
   pip?: 'tl' | 'tr' | 'bl' | 'br' | null;
   credit?: 'corner' | 'end' | 'off';
-  quality?: '720' | '1080';
-  fps?: 30 | 60;
+  quality?: '720' | '1080' | '2160';
+  fps?: 25 | 30 | 50 | 60;
   bitrate?: 'standard' | 'high';
   travel?: Partial<TravelExtras>;
   regions?: RegionExtra[];

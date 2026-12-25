@@ -3,6 +3,7 @@
 import {
   ARC,
   BEARING_MODES,
+  CAMERA_SHOTS,
   DEFAULT_ORBIT_DEG,
   ZOOM_PRESETS,
   type BearingMode,
@@ -43,6 +44,7 @@ export function CameraPanel({
     camera.orbit === DEFAULT_ORBIT_DEG &&
     camera.easing === 'glide' &&
     pitch === 0 &&
+    (camera.shot ?? 'stops') === 'stops' &&
     !camera.stopZooms.some((z) => z !== null && z !== undefined);
 
   return (
@@ -62,6 +64,7 @@ export function CameraPanel({
               orbit: DEFAULT_ORBIT_DEG,
               easing: 'glide',
               stopZooms: [],
+              shot: 'stops',
             });
             onPitchChange(0);
           }}
@@ -79,6 +82,27 @@ export function CameraPanel({
         >
           Reset
         </button>
+      </div>
+
+      {/* ---- shot ---- */}
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginBottom: 8 }}>
+        {CAMERA_SHOTS.map((sh) => {
+          const on = (camera.shot ?? 'stops') === sh.id;
+          return (
+            <button
+              key={sh.id}
+              data-testid={`shot-${sh.id}`}
+              aria-pressed={on}
+              disabled={disabled}
+              title={sh.hint}
+              onClick={() => set('shot', sh.id)}
+              style={pill(on)}
+            >
+              {sh.id === 'stops' ? '📍 ' : sh.id === 'whole' ? '🗺 ' : '🎥 '}
+              {sh.label}
+            </button>
+          );
+        })}
       </div>
 
       {/* ---- framing ---- */}

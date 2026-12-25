@@ -19,3 +19,4 @@ export * from './director';
 export * from './hud';
 export * from './recap';
 export * from './timeline';
+export * from './shots';

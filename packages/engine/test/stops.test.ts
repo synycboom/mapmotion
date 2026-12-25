@@ -71,3 +71,35 @@ describe('leg looks', () => {
     expect(codeToMode(modeToCode('bus'))).toBe('bus');
   });
 });
+
+describe('camera shots', async () => {
+  const { sceneAt: at } = await import('../src');
+  const stops = [
+    { name: 'A', coordinate: [0, 0] as [number, number] },
+    { name: 'B', coordinate: [20, 10] as [number, number] },
+    { name: 'C', coordinate: [40, 0] as [number, number] },
+  ];
+  it('whole route keeps one frame around everything', () => {
+    const p = compileTrip('t', stops, { shot: 'whole', format: { width: 1280, height: 720 } });
+    expect(p.camera).toHaveLength(2);
+    const c = p.camera[0]!.camera;
+    expect(c.center[0]).toBeCloseTo(20, 0);
+    expect(c.zoom).toBeGreaterThan(2);
+    expect(c.zoom).toBeLessThan(5);
+  });
+  it('follow stays on the vehicle', () => {
+    const p = compileTrip('t', stops, { shot: 'follow', format: { width: 1280, height: 720 } });
+    const r = p.routes[0]!;
+    const mid = (r.startMs + r.endMs) / 2;
+    const f = at(p, mid);
+    const v = f.vehicles[r.id]!;
+    expect(Math.abs(f.camera.center[0] - v.coordinate[0])).toBeLessThan(0.6);
+    expect(Math.abs(f.camera.center[1] - v.coordinate[1])).toBeLessThan(0.6);
+    for (let t = 0; t <= p.format.durationMs; t += 50) {
+      const s = at(p, t);
+      expect(Number.isFinite(s.camera.zoom) && Number.isFinite(s.camera.center[0])).toBe(true);
+    }
+    // timing is the same as the default shot
+    expect(p.format.durationMs).toBe(compileTrip('t', stops, { format: { width: 1280, height: 720 } }).format.durationMs);
+  });
+});
