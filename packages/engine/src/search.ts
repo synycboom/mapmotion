@@ -1,3 +1,4 @@
+import type { LngLat } from './types';
 /**
  * Place-search ranking. Pure functions — no DOM, no network — so the ranking
  * is unit-testable and identical on server and client.
@@ -157,4 +158,56 @@ export function nearestCity(
     }
   }
   return best;
+}
+
+/**
+ * Coordinates typed or pasted into the stop field.
+ *
+ * Accepts "13.7563, 100.5018" (lat, lng, the order map apps copy), signed or
+ * with N/S/E/W letters, and links from the common map sites:
+ * Google Maps (`@lat,lng`, `q=`/`query=`/`ll=` and `!3dLAT!4dLNG`),
+ * OpenStreetMap (`#map=z/lat/lng`, `mlat=`/`mlon=`) and Apple Maps (`ll=`,
+ * `q=`). Returns [lng, lat] — the engine's order — or null when the text
+ * isn't a coordinate, so ordinary place names fall through to the search.
+ */
+export function parseCoordinates(input: string): LngLat | null {
+  const q = input.trim();
+  if (q.length < 3) return null;
+  const pair = (lat: number, lng: number): LngLat | null =>
+    Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180
+      ? [lng, lat]
+      : null;
+  const num = '(-?\\d{1,3}(?:\\.\\d+)?)';
+
+  if (/^https?:\/\//i.test(q) || /maps\.|openstreetmap|goo\.gl/i.test(q)) {
+    let m = q.match(new RegExp(`!3d${num}!4d${num}`));
+    if (m) return pair(Number(m[1]), Number(m[2]));
+    m = q.match(new RegExp(`[?&](?:q|query|ll|sll|destination|center)=${num}(?:,|%2C)\\s*${num}`, 'i'));
+    if (m) return pair(Number(m[1]), Number(m[2]));
+    m = q.match(new RegExp(`@${num},${num}`));
+    if (m) return pair(Number(m[1]), Number(m[2]));
+    m = q.match(new RegExp(`#map=\\d+(?:\\.\\d+)?/${num}/${num}`));
+    if (m) return pair(Number(m[1]), Number(m[2]));
+    const lat = q.match(new RegExp(`[?&]mlat=${num}`));
+    const lon = q.match(new RegExp(`[?&]mlon=${num}`));
+    if (lat && lon) return pair(Number(lat[1]), Number(lon[1]));
+    return null;
+  }
+
+  // "13.75N 100.5E", "13.75° N, 100.5° E"
+  const hemi = q.match(
+    /^(\d{1,2}(?:\.\d+)?)\s*°?\s*([NS])[\s,;]+(\d{1,3}(?:\.\d+)?)\s*°?\s*([EW])$/i,
+  );
+  if (hemi) {
+    const lat = Number(hemi[1]) * (hemi[2]!.toUpperCase() === 'S' ? -1 : 1);
+    const lng = Number(hemi[3]) * (hemi[4]!.toUpperCase() === 'W' ? -1 : 1);
+    return pair(lat, lng);
+  }
+  // Plain "lat, lng" or "lat lng". Needs a decimal point in at least one
+  // number, so "10 Downing" or a postcode isn't read as a coordinate.
+  const plain = q.match(/^(-?\d{1,3}(?:\.\d+)?)\s*[,;\s]\s*(-?\d{1,3}(?:\.\d+)?)$/);
+  if (plain && (plain[1]!.includes('.') || plain[2]!.includes('.'))) {
+    return pair(Number(plain[1]), Number(plain[2]));
+  }
+  return null;
 }

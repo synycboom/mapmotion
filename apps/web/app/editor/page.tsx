@@ -54,6 +54,8 @@ import { CameraPanel } from '../../components/CameraPanel';
 import { AudioPanel } from '../../components/AudioPanel';
 import { AudioPreview, type AudioSource } from '../../lib/audioSource';
 import { PlaceSearch } from '../../components/PlaceSearch';
+import { StopPlacer } from '../../components/StopPlacer';
+import { nameForPoint } from '../../lib/nameAt';
 import { StopList } from '../../components/StopList';
 import { useLegRoutes } from '../../lib/useLegRoutes';
 import { TrackImport } from '../../components/TrackImport';
@@ -249,6 +251,8 @@ export default function Editor() {
   const [annotations, setAnnotations] = useState<AnnotationSetting[]>([]);
   /** Index of the annotation currently collecting map clicks, or null. */
   const [placing, setPlacing] = useState<number | null>(null);
+  /** "Place on map" mode for stops: click to add, drag to move. */
+  const [stopPlacing, setStopPlacing] = useState(false);
   /** The outline of a shape being drawn, in overlay pixels. */
   const [draft, setDraft] = useState<{ from: [number, number]; to: [number, number]; points?: [number, number][] } | null>(null);
   /** Pen stroke in progress: overlay points to draw, client points to place. */
@@ -1432,6 +1436,30 @@ export default function Editor() {
       return next;
     });
 
+  /** Add a stop at a point picked on the map, named from the nearest town. */
+  const addStopAt = async (coordinate: LngLat) => {
+    trackOnce('project_edited', { via: 'map' });
+    const { name } = await nameForPoint(coordinate);
+    setStops((prev) => [...prev, { name, coordinate }]);
+    setLegModes((prev) => [...prev, 'air']);
+    setTrackGeometries((prev) => [...prev, null]);
+    setLegDurations((prev) => [...prev, null]);
+    editStopZooms((prev) => [...prev, null]);
+    editPinOverrides((prev) => [...prev, null]);
+  };
+
+  /** Move stop i to a new point; legs touching it lose any imported shape. */
+  const moveStopTo = (i: number, coordinate: LngLat) => {
+    trackOnce('project_edited', { via: 'drag' });
+    setStops((prev) => prev.map((s, j) => (j === i ? { ...s, coordinate } : s)));
+    setTrackGeometries((prev) => prev.map((g, j) => (j === i - 1 || j === i ? null : g)));
+    setLegModes((prev) => prev.map((m, j) => ((j === i - 1 || j === i) && m === 'file' ? 'air' : m)));
+  };
+
+  /** Make stop i a waypoint (the route passes through) or a real stop again. */
+  const setStopVia = (i: number, via: boolean) =>
+    setStops((prev) => prev.map((s, j) => (j === i ? (via ? { ...s, via: true } : { name: s.name, coordinate: s.coordinate }) : s)));
+
   const addStop = (hit: PlaceHit) => {
     // Once per session: the funnel step is "did they make it theirs at all",
     // not how many stops they added. Firing per keystroke would swamp it.
@@ -2110,6 +2138,19 @@ export default function Editor() {
             </div>
           </div>
           <PlaceSearch onPick={addStop} />
+          <button
+            data-testid="place-on-map"
+            onClick={() => {
+              setPlacing(null);
+              setStopPlacing((v) => !v);
+              if (playingRef.current) togglePlay();
+            }}
+            disabled={exporting}
+            aria-pressed={stopPlacing}
+            style={{ ...btn, marginTop: 6, width: '100%', fontSize: 12, borderColor: stopPlacing ? '#20c997' : undefined }}
+          >
+            {stopPlacing ? '✓ Placing stops on the map: click Done when finished' : '📍 Place or move stops on the map'}
+          </button>
           <PhotoImport onImport={importPhotoTrip} disabled={exporting} />
           <TrackImport onImport={importGpx} />
           <StopList
@@ -2123,6 +2164,7 @@ export default function Editor() {
             onMove={moveStop}
             onSetLegMode={setLegMode}
             onSetStopZoom={setStopZoom}
+            onSetVia={setStopVia}
           />
         </>
       ),
@@ -2866,7 +2908,17 @@ export default function Editor() {
             {!project ? 'Add at least two stops to build an animation.' : 'Loading style…'}
           </div>
         )}
-        {placing === null && !playing && !exporting && project && mapRef.current && annotations.length > 0 && (
+        {stopPlacing && !playing && !exporting && mapRef.current && (
+          <StopPlacer
+            map={mapRef.current}
+            scale={scale}
+            stops={stops}
+            onAdd={(c) => void addStopAt(c)}
+            onMove={moveStopTo}
+            onDone={() => setStopPlacing(false)}
+          />
+        )}
+        {placing === null && !stopPlacing && !playing && !exporting && project && mapRef.current && annotations.length > 0 && (
           <NoteEditor
             map={mapRef.current}
             scale={scale}

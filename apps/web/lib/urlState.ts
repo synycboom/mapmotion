@@ -172,6 +172,9 @@ export function encodeState(s: UrlState): string {
   // Legs encode as one character each (see travel.ts for the code map).
   // Imported-track *geometry* is far too big for a URL, so a 't' leg
   // reloaded from a link arcs until re-imported.
+  // Waypoints: indices of pass-through stops, e.g. via=1.3
+  const via = s.stops.map((st, i) => (st.via ? i : -1)).filter((i) => i > 0 && i < s.stops.length - 1);
+  if (via.length) params.set('via', via.join('.'));
   if (s.legModes.some((m) => m !== 'air')) {
     params.set('l', s.legModes.map(modeToCode).join(''));
   }
@@ -236,6 +239,10 @@ export function decodeState(
       })
       .filter((x): x is TripStop => x !== null);
     if (parsed.length) stops = parsed;
+  }
+  const via = new Set((p.get('via') ?? '').split('.').filter(Boolean).map(Number));
+  if (via.size) {
+    stops = stops.map((st, i) => (via.has(i) && i > 0 && i < stops.length - 1 ? { ...st, via: true } : st));
   }
 
   const legRaw = p.get('l') ?? '';
