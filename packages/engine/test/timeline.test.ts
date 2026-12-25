@@ -66,3 +66,29 @@ describe('timeline import', () => {
     expect(t.legModes.length).toBe(11);
   });
 });
+
+describe('days by country', async () => {
+  const { countryDays, staysIn, timelineYearSummaries } = await import('../src');
+  // West of lng 100 is AAA, east is BBB.
+  const lookup = ([lng]: [number, number]) => (lng < 100 ? 'AAA' : 'BBB');
+  const segs = parseTimeline([{
+    timelineObjects: [
+      { placeVisit: { location: e7(10, 99), duration: { startTimestamp: '2025-01-01T08:00:00Z', endTimestamp: '2025-01-03T08:00:00Z' } } },
+      { placeVisit: { location: e7(10, 101), duration: { startTimestamp: '2025-01-03T12:00:00Z', endTimestamp: '2025-01-06T08:00:00Z' } } },
+      { placeVisit: { location: e7(10, 99), duration: { startTimestamp: '2025-01-06T12:00:00Z', endTimestamp: '2025-01-20T08:00:00Z' } } },
+    ],
+  }]);
+  it('days and stays', () => {
+    const days = countryDays(segs, lookup);
+    expect([...days.get('2025-01-03')!].sort()).toEqual(['AAA', 'BBB']);
+    expect(staysIn(days, ['BBB'])).toEqual([{ entry: '2025-01-03', exit: '2025-01-06' }]);
+  });
+  it('year summary', () => {
+    const [y] = timelineYearSummaries(segs, lookup, 'AAA');
+    expect(y!.year).toBe(2025);
+    expect(y!.countries).toEqual(['AAA', 'BBB']);
+    expect(y!.borderCrossings).toBe(2);
+    // Jan 3 to Jan 6: travel days count as days abroad, as border rules count them.
+    expect(y!.daysAbroad).toBe(4);
+  });
+});

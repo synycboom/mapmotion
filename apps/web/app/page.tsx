@@ -201,6 +201,7 @@ export default function LandingPage() {
           <a href="#examples">Examples</a>
           <a href="#features">Features</a>
           <a href="#faq">FAQ</a>
+          <Link href="/tools">Travel tools</Link>
           <Link href={EDITOR} className={s.navCta} data-testid="cta-header">
             Open the editor
           </Link>
@@ -312,6 +313,7 @@ export default function LandingPage() {
         <span>© Mapmotion</span>
         <span>Map data © OpenStreetMap contributors · © OpenFreeMap</span>
         <Link href={EDITOR}>Editor</Link>
+        <Link href="/tools">Travel tools</Link>
       </footer>
     </div>
   );
