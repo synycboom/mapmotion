@@ -148,6 +148,8 @@ export interface TripOptions {
    * (and the recap's closing card shows during it).
    */
   endHoldMs?: number;
+  /** Lift flight lines off the map with a shadow under them. */
+  flightShadow?: boolean;
   /** Title text colour and the band behind it (`#rrggbbaa` allowed). */
   titleColor?: string;
   titleScrim?: string;
@@ -333,6 +335,7 @@ export function compileTrip(
       easing: 'easeInOutSine',
       color,
       widthPx: 4,
+      ...(opts.flightShadow && mode === 'air' ? { shadow: true } : {}),
       distanceMeters: opts.legDistances?.[legIndex] ?? undefined,
       durationSeconds: opts.legDurations2?.[legIndex] ?? undefined,
       vehicle:

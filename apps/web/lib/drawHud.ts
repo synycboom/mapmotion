@@ -9,6 +9,7 @@ import {
 } from '@mapmotion/engine';
 import type { Corner } from './layout';
 import { drawRecap, type RecapData } from './drawRecap';
+import { drawClouds } from './drawClouds';
 
 /**
  * Travel extras on the 2D overlay: the distance and time counter, and the
@@ -38,6 +39,10 @@ export interface TravelExtras {
   recapCountries?: number | null;
   recapFlights?: number | null;
   recapPlaces?: number | null;
+  /** Soft clouds drifting over the map. */
+  clouds?: boolean;
+  /** Flight lines lifted off the map with a shadow. */
+  flightShadow?: boolean;
   /** Leave the MapMotion mark off the exported video. */
   noMark?: boolean;
   /** Seconds to hold the final frame after the last stop. */
@@ -70,6 +75,16 @@ export function drawHud(
   recap?: RecapData | null,
 ): void {
   const unit = Math.min(width, height);
+  if (extras.clouds) {
+    const b = mapBox ?? { x: 0, y: 0, w: width, h: height };
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(b.x, b.y, b.w, b.h);
+    ctx.clip();
+    ctx.translate(b.x, b.y);
+    drawClouds(ctx, tMs, b.w, b.h);
+    ctx.restore();
+  }
   const onCard = !!(extras.recap && recap && extras.recapCard !== false && tMs >= recap.cardFromMs);
   if (extras.popLabels && !onCard) drawPopLabels(ctx, project, tMs, place, unit, mapBox ?? { x: 0, y: 0, w: width, h: height });
   if (extras.counter && project.routes.length && !onCard) drawCounter(ctx, project, frame, width, height, unit, extras);

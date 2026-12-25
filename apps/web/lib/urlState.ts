@@ -37,6 +37,12 @@ export interface MapAppearance {
   projection: 'mercator' | 'globe';
   terrain: boolean;
   pitch: number;
+  /** How many place names: every town, major cities, countries, none. */
+  labelDensity?: 'all' | 'cities' | 'countries' | 'none';
+  /** Label language: 'default', 'local' or a language code. */
+  labelLang?: string;
+  /** Latitude and longitude grid. */
+  grid?: boolean;
 }
 
 export const DEFAULT_APPEARANCE: MapAppearance = {
@@ -185,6 +191,9 @@ export function encodeState(s: UrlState): string {
   if (a.projection !== 'mercator') params.set('prj', a.projection);
   if (a.terrain) params.set('ter', '1');
   if (a.pitch !== 0) params.set('pit', String(Math.round(a.pitch)));
+  if (a.labelDensity && a.labelDensity !== 'all') params.set('ld', a.labelDensity);
+  if (a.labelLang && a.labelLang !== 'default') params.set('lang', a.labelLang);
+  if (a.grid) params.set('grid', '1');
 
   // Camera. Every one of these is omitted at its default so a plain trip link
   // stays short and readable.
@@ -267,6 +276,9 @@ export function decodeState(
       Number.isFinite(pitchRaw) && pitchRaw >= 0 && pitchRaw <= 85
         ? pitchRaw
         : fallback.appearance?.pitch ?? 0,
+    ...(['cities', 'countries', 'none'].includes(p.get('ld') ?? '') ? { labelDensity: p.get('ld') as 'cities' } : {}),
+    ...(/^(local|[a-z]{2})$/.test(p.get('lang') ?? '') ? { labelLang: p.get('lang')! } : {}),
+    ...(p.get('grid') === '1' ? { grid: true } : {}),
   };
 
   // ---- camera ----

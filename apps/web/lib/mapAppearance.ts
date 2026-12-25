@@ -196,3 +196,148 @@ export function applyTerrain(map: MLMap, enabled: boolean, exaggeration = 1.2): 
     // Terrain is decorative; never let it break the editor.
   }
 }
+
+// ---------------------------------------------------------------------------
+// Place-name density and label language
+// ---------------------------------------------------------------------------
+
+export type LabelDensity = 'all' | 'cities' | 'countries' | 'none';
+export const LABEL_DENSITIES: { id: LabelDensity; label: string }[] = [
+  { id: 'all', label: 'Every town' },
+  { id: 'cities', label: 'Major cities' },
+  { id: 'countries', label: 'Countries only' },
+  { id: 'none', label: 'No names' },
+];
+
+/** Which density tier a place-name layer belongs to, from its id. */
+function placeTier(id: string): 'country' | 'city' | 'town' | null {
+  const s = id.toLowerCase();
+  if (s.includes('country') || s.includes('continent')) return 'country';
+  if (s.includes('city') || s.includes('capital') || s.includes('state')) return 'city';
+  if (s.includes('town') || s.includes('village') || s.includes('suburb') || s.includes('hamlet') || s.includes('neighbourhood') || s.includes('label_other') || s.includes('place')) return 'town';
+  return null;
+}
+
+/**
+ * Thin the place names out after the per-category switches have run: the
+ * density can only hide more, never bring back a category switched off.
+ */
+export function applyLabelDensity(map: MLMap, density: LabelDensity | undefined): void {
+  if (!density || density === 'all') return;
+  const style = map.getStyle();
+  for (const layer of style?.layers ?? []) {
+    if (layer.type !== 'symbol') continue;
+    const hasText = Boolean((layer as { layout?: Record<string, unknown> }).layout?.['text-field']);
+    const cat = classifyLabelLayer(layer.id, hasText);
+    if (cat !== 'places' && cat !== 'countries') continue;
+    const tier = placeTier(layer.id);
+    const keep =
+      density === 'cities' ? tier === 'country' || tier === 'city' : density === 'countries' ? tier === 'country' : false;
+    if (!keep && map.getLayer(layer.id)) map.setLayoutProperty(layer.id, 'visibility', 'none');
+  }
+}
+
+export const LABEL_LANGUAGES: { id: string; label: string }[] = [
+  { id: 'default', label: 'Map default' },
+  { id: 'local', label: 'Local names' },
+  { id: 'en', label: 'English' },
+  { id: 'th', label: 'ไทย' },
+  { id: 'es', label: 'Español' },
+  { id: 'fr', label: 'Français' },
+  { id: 'de', label: 'Deutsch' },
+  { id: 'pt', label: 'Português' },
+  { id: 'id', label: 'Bahasa Indonesia' },
+  { id: 'uk', label: 'Українська' },
+  { id: 'ja', label: '日本語' },
+  { id: 'zh', label: '中文' },
+  { id: 'ko', label: '한국어' },
+];
+
+const ORIGINAL_TEXT = new WeakMap<object, Map<string, unknown>>();
+
+function usesName(expr: unknown): boolean {
+  return JSON.stringify(expr ?? '').includes('"name');
+}
+
+/**
+ * Show names in one language where the map data has them (OpenMapTiles
+ * carries name:xx), falling back to the Latin name and then the local one.
+ * 'default' puts the style's own expression back.
+ */
+export function applyLabelLanguage(map: MLMap, lang: string | undefined): void {
+  const style = map.getStyle();
+  if (!style?.layers) return;
+  const key = map as unknown as object;
+  let originals = ORIGINAL_TEXT.get(key);
+  // A new style (setStyle) starts a fresh record of what it shipped with.
+  const styleKey = `${style.name ?? ''}|${style.layers.length}`;
+  if (!originals || originals.get('__style') !== styleKey) {
+    originals = new Map([['__style', styleKey]]);
+    ORIGINAL_TEXT.set(key, originals);
+  }
+  for (const layer of style.layers) {
+    if (layer.type !== 'symbol') continue;
+    const text = (layer as { layout?: Record<string, unknown> }).layout?.['text-field'];
+    if (!text || layer.id.startsWith('mm-') || layer.id.startsWith('marker-') || layer.id.startsWith('route-')) continue;
+    if (!originals.has(layer.id)) {
+      if (!usesName(text)) continue;
+      originals.set(layer.id, text);
+    }
+    const original = originals.get(layer.id);
+    const next =
+      !lang || lang === 'default'
+        ? original
+        : lang === 'local'
+          ? ['get', 'name']
+          : ['coalesce', ['get', `name:${lang}`], ['get', 'name:latin'], ['get', 'name']];
+    try {
+      map.setLayoutProperty(layer.id, 'text-field', next as never);
+    } catch {
+      /* a layer the style removed meanwhile */
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Latitude and longitude grid
+// ---------------------------------------------------------------------------
+
+const GRID_ID = 'mm-graticule';
+
+function graticule(step: number) {
+  const lines: [number, number][][] = [];
+  for (let lng = -180; lng <= 180; lng += step) {
+    const l: [number, number][] = [];
+    for (let lat = -80; lat <= 80; lat += 2) l.push([lng, lat]);
+    lines.push(l);
+  }
+  for (let lat = -80; lat <= 80; lat += step) {
+    const l: [number, number][] = [];
+    for (let lng = -180; lng <= 180; lng += 2) l.push([lng, lat]);
+    lines.push(l);
+  }
+  return { type: 'FeatureCollection' as const, features: lines.map((coordinates) => ({ type: 'Feature' as const, properties: {}, geometry: { type: 'LineString' as const, coordinates } })) };
+}
+
+/** A faint 10° grid under our own layers. */
+export function applyGrid(map: MLMap, on: boolean | undefined): void {
+  const has = !!map.getLayer(GRID_ID);
+  if (!on) {
+    if (has) map.removeLayer(GRID_ID);
+    if (map.getSource(GRID_ID)) map.removeSource(GRID_ID);
+    return;
+  }
+  if (has) return;
+  if (!map.getSource(GRID_ID)) map.addSource(GRID_ID, { type: 'geojson', data: graticule(10) });
+  // Under the first of our own layers, so routes and pins stay on top.
+  const ours = map.getStyle().layers?.find((l) => l.id.startsWith('route-') || l.id.startsWith('marker-') || l.id.startsWith('region-'))?.id;
+  map.addLayer(
+    {
+      id: GRID_ID,
+      type: 'line',
+      source: GRID_ID,
+      paint: { 'line-color': 'rgba(40,60,90,0.35)', 'line-width': 0.8, 'line-dasharray': [3, 2] },
+    },
+    ours,
+  );
+}
