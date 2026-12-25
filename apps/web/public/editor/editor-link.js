@@ -13,13 +13,18 @@ export const MODE_CODES = Object.freeze({
   air: "f",
   car: "d",
   moto: "m",
+  bus: "u",
   train: "r",
   sea: "s",
   bike: "b",
   walk: "w",
 });
 
-export const LINK_STYLES = Object.freeze(["liberty", "bright", "positron", "paper", "minimal"]);
+export const LINK_STYLES = Object.freeze([
+  "liberty", "bright", "positron", "paper",
+  "midnight", "atlas", "seachart", "blueprint", "neon", "comic", "pastel", "toy", "ink",
+  "minimal",
+]);
 export const LINK_FORMATS = Object.freeze(["16x9", "9x16", "1x1"]);
 export const MAX_LINK_STOPS = 12;
 
