@@ -393,13 +393,22 @@ async function encodeAudio(
   if (error) throw error;
 }
 
+/** Whether this browser can encode H.264 MP4 at this size and rate. */
+export async function canEncodeMp4(width: number, height: number, fps: number): Promise<boolean> {
+  if (typeof VideoEncoder === 'undefined') return false;
+  const c = await pickCodec(width, height, fps);
+  return !!c && c.container === 'mp4';
+}
+
 async function pickCodec(
   width: number,
   height: number,
   fps: number,
 ): Promise<CodecChoice | null> {
   const candidates: CodecChoice[] = [
-    // H.264 High profile — level chosen generously for 1080p60.
+    // H.264 High profile. Level 5.2 is what 4K at 50/60 fps needs; 5.1
+    // covers 4K30 and everything smaller.
+    ...(width * height > 1920 * 1088 && fps > 30 ? [{ codec: 'avc1.640034', ext: 'mp4' as const, container: 'mp4' as const }] : []),
     { codec: 'avc1.640033', ext: 'mp4', container: 'mp4' },
     { codec: 'avc1.42003d', ext: 'mp4', container: 'mp4' },
     { codec: 'vp09.00.10.08', ext: 'webm', container: 'webm' },
@@ -426,7 +435,10 @@ export function bitrateFor(width: number, height: number, fps: number, level: 's
   // ~0.12 bits per pixel per frame for a final upload; 0.2 for footage
   // that goes into an editor (1080p30 ≈ 12 Mbps, 1080p60 ≈ 25 Mbps).
   const bps = width * height * fps * (level === 'high' ? 0.2 : 0.12);
-  return Math.min(level === 'high' ? 40_000_000 : 20_000_000, Math.max(1_000_000, Math.round(bps)));
+  // 4K gets a higher ceiling, or it would be starved at the 1080p cap.
+  const big = width * height > 1920 * 1088;
+  const cap = level === 'high' ? (big ? 80_000_000 : 40_000_000) : big ? 45_000_000 : 20_000_000;
+  return Math.min(cap, Math.max(1_000_000, Math.round(bps)));
 }
 
 /**

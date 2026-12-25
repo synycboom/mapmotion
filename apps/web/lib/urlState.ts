@@ -102,6 +102,8 @@ export interface CameraSettings {
   easing: EasingId;
   /** Per-stop zoom override, parallel to stops. `null` = use the preset. */
   stopZooms: (number | null)[];
+  /** 'stops' (default), 'whole' route in frame, or 'follow' the vehicle. */
+  shot?: 'stops' | 'whole' | 'follow';
 }
 
 export const DEFAULT_CAMERA: CameraSettings = {
@@ -137,8 +139,8 @@ export interface UrlState {
   res: number;
 }
 
-/** Output size: 720p (the default) or 1080p, the size CapCut edits in. */
-export type Quality = '720' | '1080';
+/** Output size: 720p (the default), 1080p (the size CapCut edits in) or 4K. */
+export type Quality = '720' | '1080' | '2160';
 
 /**
  * Even dimensions — H.264 requires them, and odd sizes break some encoders.
@@ -151,7 +153,7 @@ export function scaledDims(
   quality: Quality = '720',
 ): { width: number; height: number } {
   const f = FORMATS[format];
-  const up = quality === '1080' ? 1080 / Math.min(f.width, f.height) : 1;
+  const up = quality === '1080' || quality === '2160' ? Number(quality) / Math.min(f.width, f.height) : 1;
   const even = (n: number) => Math.max(2, Math.round((n * res * up) / 2) * 2);
   return { width: even(f.width), height: even(f.height) };
 }
@@ -199,6 +201,7 @@ export function encodeState(s: UrlState): string {
   // stays short and readable.
   const c = s.camera;
   if (c.zoomPreset !== DEFAULT_CAMERA.zoomPreset) params.set('zm', c.zoomPreset);
+  if (c.shot && c.shot !== 'stops') params.set('shot', c.shot);
   if (Math.abs(c.arc - DEFAULT_CAMERA.arc) > 1e-6) params.set('arc', c.arc.toFixed(2));
   if (c.bearingMode !== 'fixed') params.set('bm', c.bearingMode);
   if (c.bearing !== 0) params.set('brg', String(Math.round(c.bearing)));
@@ -311,6 +314,7 @@ export function decodeState(
     orbit: p.has('orb') ? clampOrbit(orbitRaw) : base.orbit,
     easing: easingFromCode(p.get('ez')) ?? base.easing,
     stopZooms,
+    ...(p.get('shot') === 'whole' || p.get('shot') === 'follow' ? { shot: p.get('shot') as 'whole' } : {}),
   };
 
   const f = p.get('f');

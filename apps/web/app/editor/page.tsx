@@ -36,7 +36,7 @@ import {
   type TripPlanInput,
 } from '@mapmotion/engine';
 import { FrameApplier, forgetBasemap, setBasemapHidden } from '../../lib/applyFrame';
-import { bitrateFor, exportVideo, type ExportFormat, type ExportResult } from '../../lib/exporter';
+import { bitrateFor, canEncodeMp4, exportVideo, type ExportFormat, type ExportResult } from '../../lib/exporter';
 import { STYLES, getStyle, customStyle, type StyleDef } from '../../lib/styles';
 import {
   DEFAULT_APPEARANCE,
@@ -195,7 +195,7 @@ export default function Editor() {
   const [backdrop, setBackdrop] = useState<Backdrop>('map');
   /** Output size, frame rate and bitrate (the CapCut presets set all three). */
   const [quality, setQuality] = useState<Quality>('720');
-  const [fps, setFps] = useState<30 | 60>(30);
+  const [fps, setFps] = useState<25 | 30 | 50 | 60>(30);
   const [bitrate, setBitrate] = useState<'standard' | 'high'>('standard');
   /** Travel extras: counter, pop-in place names, vehicle. */
   const [extras, setExtras] = useState<TravelExtras>(DEFAULT_EXTRAS);
@@ -253,6 +253,10 @@ export default function Editor() {
   const [playheadMs, setPlayheadMs] = useState(0);
   const [exporting, setExporting] = useState(false);
   const [progress, setProgress] = useState(0);
+  /** Frame count and time left while exporting. */
+  const [eta, setEta] = useState<{ frame: number; total: number; seconds: number } | null>(null);
+  const [exportNote, setExportNote] = useState<string | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
   const [result, setResult] = useState<ExportResult | null>(null);
   const [downloadUrl, setDownloadUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -365,6 +369,7 @@ export default function Editor() {
       format: { width: out.width, height: out.height, fps },
       zoomPreset: camera.zoomPreset,
       stopZooms: camera.stopZooms,
+      shot: camera.shot,
       arc: camera.arc,
       bearing: camera.bearing,
       bearingMode: camera.bearingMode,
@@ -604,8 +609,9 @@ export default function Editor() {
     if (isCorner(pipParam)) setPip(pipParam);
     const crParam = params.get('cr');
     if (isCreditMode(crParam)) setCredit(crParam);
-    if (params.get('q') === '1080') setQuality('1080');
-    if (params.get('fps') === '60') setFps(60);
+    if (params.get('q') === '1080' || params.get('q') === '2160') setQuality(params.get('q') as Quality);
+    const fpsParam = Number(params.get('fps'));
+    if (fpsParam === 25 || fpsParam === 50 || fpsParam === 60) setFps(fpsParam);
     if (params.get('br') === 'high') setBitrate('high');
     if (extras.titleColor) setTitleColor(extras.titleColor);
     if (extras.titleScrim) setTitleScrim(extras.titleScrim);
@@ -1428,18 +1434,34 @@ export default function Editor() {
       style: styleRef.current.id,
     });
     let restorePixelRatio: number | null = null;
+    const abort = new AbortController();
+    abortRef.current = abort;
+    setExportNote(null);
+    setEta(null);
+    const startedAt = performance.now();
     try {
       const s = styleRef.current;
       const keyColour = keyName === 'map' ? undefined : CHROMA[keyName];
-      // 1080p: draw the map at 1.5x its pixels for the length of the export.
+      // 4K needs an encoder that can take it; where the browser can't, the
+      // video is saved at 1080p rather than failing.
+      let scaleNow = outScale;
+      if (quality === '2160' && exportFormat === 'video') {
+        const big = scaledDims(format, 1, '2160');
+        if (!(await canEncodeMp4(big.width, big.height, fps))) {
+          scaleNow = scaledDims(format, 1, '1080').width / scaledDims(format, 1).width;
+          setExportNote("This browser can't encode 4K video, so this one is saved at 1080p.");
+        }
+      }
+      // 1080p and 4K: draw the map at more pixels for the length of the export.
       const cssW = map.getContainer().clientWidth || proj.format.width;
-      if (outScale !== 1) {
+      if (scaleNow !== 1) {
         restorePixelRatio = map.getPixelRatio();
-        map.setPixelRatio((proj.format.width * outScale) / cssW);
+        map.setPixelRatio((proj.format.width * scaleNow) / cssW);
         applier.apply(sceneAt(proj, playheadRef.current));
       }
       const res = await exportVideo(map, applier, proj, {
-        scale: outScale,
+        scale: scaleNow,
+        signal: abort.signal,
         overlay: extras.counter || extras.popLabels || extras.clouds || (extras.recap && recapRef.current)
           ? (ctx, frame, tMs, w, h, place, box) => drawHud(ctx, proj, frame, tMs, w, h, place, extras, box, recapRef.current)
           : undefined,
@@ -1454,7 +1476,15 @@ export default function Editor() {
         frame: inset ? { width: frameDims.width, height: frameDims.height, inset } : undefined,
         settleCapMs: s.settleCapMs,
         audio,
-        onProgress: (done, total) => setProgress(done / total),
+        onProgress: (done, total) => {
+          setProgress(done / total);
+          // Time left, from the pace so far (after a few frames, so the
+          // first slow tile loads don't set a silly figure).
+          if (done > 8) {
+            const elapsed = performance.now() - startedAt;
+            setEta({ frame: done, total, seconds: Math.round(((elapsed / done) * (total - done)) / 1000) });
+          }
+        },
       });
       finished = res;
       setResult(res);
@@ -1483,6 +1513,10 @@ export default function Editor() {
         incomplete_frames: res.incompleteFrames,
       });
     } catch (e) {
+      if (abort.signal.aborted) {
+        setExportNote('Export cancelled.');
+        return null;
+      }
       setError(String(e));
       track('export_failed', {
         format: exportFormat,
@@ -1492,6 +1526,8 @@ export default function Editor() {
       });
     } finally {
       if (restorePixelRatio !== null) map.setPixelRatio(restorePixelRatio);
+      abortRef.current = null;
+      setEta(null);
       exportingRef.current = false;
       setExporting(false);
       seek(playheadRef.current);
@@ -2995,19 +3031,20 @@ export default function Editor() {
               </div>
               <div style={{ display: 'flex', gap: 5, marginTop: 8, alignItems: 'center', fontSize: 11 }}>
                 <span style={{ opacity: 0.55, width: 62 }}>Size</span>
-                {(['720', '1080'] as const).map((q) => (
+                {(['720', '1080', '2160'] as const).map((q) => (
                   <button key={q} data-testid={`quality-${q}`} aria-pressed={quality === q} disabled={exporting} onClick={() => setQuality(q)} style={{ ...btn, flex: 1, padding: '6px 4px', fontSize: 11, background: quality === q ? '#e8590c' : '#1c2a42', borderColor: quality === q ? '#e8590c' : '#34496b' }}>
-                    {q}p
+                    {q === '2160' ? '4K' : `${q}p`}
                   </button>
                 ))}
               </div>
               <div style={{ display: 'flex', gap: 5, marginTop: 5, alignItems: 'center', fontSize: 11 }}>
                 <span style={{ opacity: 0.55, width: 62 }}>Frame rate</span>
-                {([30, 60] as const).map((r) => (
+                {([25, 30, 50, 60] as const).map((r) => (
                   <button key={r} data-testid={`fps-${r}`} aria-pressed={fps === r} disabled={exporting} onClick={() => setFps(r)} style={{ ...btn, flex: 1, padding: '6px 4px', fontSize: 11, background: fps === r ? '#e8590c' : '#1c2a42', borderColor: fps === r ? '#e8590c' : '#34496b' }}>
-                    {r} fps
+                    {r}
                   </button>
                 ))}
+                <span style={{ opacity: 0.55 }}>fps</span>
               </div>
               <div style={{ display: 'flex', gap: 5, marginTop: 5, alignItems: 'center', fontSize: 11 }}>
                 <span style={{ opacity: 0.55, width: 62 }}>Bitrate</span>
@@ -3024,7 +3061,7 @@ export default function Editor() {
               </div>
               <p data-testid="export-estimate" style={{ fontSize: 10, opacity: 0.5, margin: '6px 0 0', lineHeight: 1.45 }}>
                 MP4 about {Math.round((bitrateFor(dims.width, dims.height, fps, bitrate) * (dur / 1000)) / 8 / 1e5) / 10} MB
-                {quality === '1080' || fps === 60
+                {quality !== '720' || fps > 30
                   ? ` · renders about ${Math.max(1, Math.round(((dims.width * dims.height) / (1280 * 720)) * (fps / 30)))}× slower than 720p at 30 fps`
                   : ''}
                 {exportFormat === 'gif' ? ' · GIF stays at 12 fps' : ''}
@@ -3341,6 +3378,19 @@ export default function Editor() {
             ? `Exporting ${(progress * 100).toFixed(0)}%`
             : `Export ${exportFormat === 'gif' ? 'GIF' : 'video'}`}
         </button>
+        {exporting && (
+          <button data-testid="export-cancel" onClick={() => abortRef.current?.abort()} style={{ ...btn }}>
+            Cancel
+          </button>
+        )}
+        {exporting && eta && (
+          <span data-testid="export-eta" style={{ fontSize: 11, opacity: 0.7 }}>
+            Frame {eta.frame} of {eta.total} · about {eta.seconds >= 60 ? `${Math.floor(eta.seconds / 60)} min ${eta.seconds % 60} s` : `${eta.seconds} s`} left
+          </span>
+        )}
+        {exportNote && !exporting && (
+          <span data-testid="export-note" style={{ fontSize: 11, opacity: 0.75 }}>{exportNote}</span>
+        )}
         {result && downloadUrl && !exporting && (
           <a
             href={downloadUrl}

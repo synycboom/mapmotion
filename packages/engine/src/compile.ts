@@ -16,6 +16,7 @@ import {
   type BearingMode,
 } from './framing';
 import { simplifyLine } from './simplify';
+import { applyShot, type CameraShot } from './shots';
 import { buildTitleCards } from './title';
 import { resolvePin, type PinAppearance } from './pins';
 import {
@@ -148,6 +149,8 @@ export interface TripOptions {
    * (and the recap's closing card shows during it).
    */
   endHoldMs?: number;
+  /** 'whole' keeps the route in frame; 'follow' chases the vehicle. */
+  shot?: CameraShot;
   /** Lift flight lines off the map with a shadow under them. */
   flightShadow?: boolean;
   /** Title text colour and the band behind it (`#rrggbbaa` allowed). */
@@ -417,7 +420,12 @@ export function compileTrip(
     ...(opts.titleScrim ? { scrimColor: opts.titleScrim } : {}),
   }));
 
-  return { version: 1, name, format, camera, routes, markers, regions, titles };
+  return applyShot({ version: 1, name, format, camera, routes, markers, regions, titles }, opts.shot, {
+    pitch,
+    bearing,
+    travel: bearingMode === 'travel',
+    orbitDeg: clampOrbit(opts.orbitDeg),
+  });
 }
 
 /**
