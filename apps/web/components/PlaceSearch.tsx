@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import type { PlaceHit } from '@mapmotion/engine';
+import { parseCoordinates, type PlaceHit } from '@mapmotion/engine';
+import { formatCoordinate, nameForPoint } from '../lib/nameAt';
 
 const COUNTRY_FLAGS: Record<string, string> = {};
 function flag(cc: string): string {
@@ -16,7 +17,7 @@ function flag(cc: string): string {
 
 export function PlaceSearch({
   onPick,
-  placeholder = 'Add a stop — search for a city…',
+  placeholder = 'Add a stop — a city, coordinates or a map link…',
 }: {
   onPick: (hit: PlaceHit) => void;
   placeholder?: string;
@@ -39,6 +40,20 @@ export function PlaceSearch({
     }
     const mine = ++seq.current;
     setLoading(true);
+    // Coordinates or a map link: one result at exactly that point, named
+    // from the nearest town.
+    const point = parseCoordinates(q);
+    if (point) {
+      const t = setTimeout(async () => {
+        const { name, country } = await nameForPoint(point);
+        if (mine !== seq.current) return;
+        setHits([{ name, country, coordinate: point, population: 0, isCapital: false, score: 1, coordinateLabel: formatCoordinate(point) } as PlaceHit]);
+        setActive(0);
+        setOpen(true);
+        setLoading(false);
+      }, 120);
+      return () => clearTimeout(t);
+    }
     const t = setTimeout(async () => {
       try {
         const res = await fetch(`/api/geocode?q=${encodeURIComponent(q)}`);
@@ -162,6 +177,11 @@ export function PlaceSearch({
                 <span>{flag(h.country)}</span>
                 <span style={{ fontWeight: 500 }}>{h.name}</span>
                 <span style={{ opacity: 0.5, fontSize: 11 }}>{h.country}</span>
+                {(h as PlaceHit & { coordinateLabel?: string }).coordinateLabel && (
+                  <span style={{ opacity: 0.45, fontSize: 10 }}>
+                    📍 {(h as PlaceHit & { coordinateLabel?: string }).coordinateLabel}
+                  </span>
+                )}
                 {h.isCapital && (
                   <span style={{ opacity: 0.45, fontSize: 10 }}>capital</span>
                 )}

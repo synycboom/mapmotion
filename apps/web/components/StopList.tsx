@@ -15,6 +15,7 @@ export function StopList({
   onMove,
   onSetLegMode,
   onSetStopZoom,
+  onSetVia,
 }: {
   stops: TripStop[];
   legModes: LegMode[];
@@ -28,7 +29,10 @@ export function StopList({
   onMove: (i: number, dir: -1 | 1) => void;
   onSetLegMode: (leg: number, mode: LegMode) => void;
   onSetStopZoom: (i: number, zoom: number | null) => void;
+  /** Turn a middle stop into a waypoint the route only passes through. */
+  onSetVia?: (i: number, via: boolean) => void;
 }) {
+  let number = 0;
   if (stops.length === 0) {
     return (
       <p style={{ fontSize: 12, opacity: 0.5, margin: '10px 0' }}>
@@ -61,17 +65,32 @@ export function StopList({
                   display: 'grid',
                   placeItems: 'center',
                   borderRadius: '50%',
-                  background: '#e8590c',
+                  background: s.via ? '#495057' : '#e8590c',
                   fontSize: 11,
                   fontWeight: 600,
                   flexShrink: 0,
                 }}
               >
-                {i + 1}
+                {s.via && i > 0 && i < stops.length - 1 ? '·' : ++number}
               </span>
-              <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis' }}>
+              <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', opacity: s.via ? 0.7 : 1 }}>
                 {s.name}
+                {s.via && i > 0 && i < stops.length - 1 && (
+                  <span style={{ fontSize: 10, opacity: 0.7, marginLeft: 6 }}>passes through</span>
+                )}
               </span>
+              {onSetVia && i > 0 && i < stops.length - 1 && (
+                <button
+                  data-testid={`stop-via-${i}`}
+                  onClick={() => onSetVia(i, !s.via)}
+                  aria-pressed={!!s.via}
+                  aria-label={s.via ? `Stop at ${s.name}` : `Pass through ${s.name} without stopping`}
+                  title={s.via ? 'Make this a stop again' : 'Pass through without stopping (waypoint)'}
+                  style={{ ...iconBtn(false), fontSize: 10, width: 'auto', padding: '0 5px', color: s.via ? '#20c997' : undefined }}
+                >
+                  via
+                </button>
+              )}
               <button
                 onClick={() => onMove(i, -1)}
                 disabled={i === 0}

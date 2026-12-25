@@ -33,6 +33,17 @@ import {
 export interface TripStop {
   name: string;
   coordinate: LngLat;
+  /**
+   * A waypoint: the route goes through here without stopping. No pin, no
+   * pause, and the camera flies straight on instead of settling on it.
+   * The first and last stops are always real stops.
+   */
+  via?: boolean;
+}
+
+/** Whether stop i is a pass-through point (never the first or the last). */
+export function isWaypoint(stops: readonly TripStop[], i: number): boolean {
+  return i > 0 && i < stops.length - 1 && stops[i]?.via === true;
 }
 
 /**
@@ -236,6 +247,7 @@ export function compileTrip(
   let spin = 0;
 
   const dwellFor = (i: number) => {
+    if (isWaypoint(stops, i)) return 0;
     const override = opts.stopDwells?.[i];
     return clampDuration(override, dwellMs);
   };
@@ -278,8 +290,10 @@ export function compileTrip(
     const legMs = clampDuration(opts.legDurations?.[legIndex], derived);
 
     // Departure keyframe. The segment ENDING here is stop (i-1)'s dwell, so
-    // this is where an orbit or a turn-to-face-the-next-leg lands.
-    camera.push({
+    // this is where an orbit or a turn-to-face-the-next-leg lands. A
+    // waypoint has no dwell: its arrival keyframe is also where the next leg
+    // starts, so the camera carries straight on through it.
+    if (!isWaypoint(stops, i - 1)) camera.push({
       tMs: t,
       camera: cam(
         from.coordinate,
@@ -312,14 +326,16 @@ export function compileTrip(
     });
 
     t += legMs;
-    spin += orbitFor(i - 1);
+    if (!isWaypoint(stops, i - 1)) spin += orbitFor(i - 1);
     camera.push({
       tMs: t,
       camera: cam(to.coordinate, zoomFor(i), bearingFor(i, 'arrive') + spin, pitchFor(i)),
       easing: easingFor(legIndex),
       rho: arc,
     });
-    markers.push(marker(i, to, t - 150, resolvePin(opts.pin, opts.pinOverrides?.[i] ?? undefined)));
+    if (!isWaypoint(stops, i)) {
+      markers.push(marker(i, to, t - 150, resolvePin(opts.pin, opts.pinOverrides?.[i] ?? undefined)));
+    }
     t += dwellFor(i);
   }
 
