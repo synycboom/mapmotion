@@ -368,6 +368,9 @@ export class FrameApplier {
               size: pin.size,
               showLabel: pin.showLabel ? 1 : 0,
               emoji: pin.emoji ?? '',
+              labelSize: pin.labelSize ?? 1,
+              ...(pin.labelColor ? { labelColor: pin.labelColor } : {}),
+              labelFont: pin.labelFont ?? 'regular',
               sprite:
                 pin.style === 'pin'
                   ? vehicleImageId('pinshape', pin.color)
@@ -469,15 +472,16 @@ export class FrameApplier {
       filter: ['==', ['get', 'showLabel'], 1],
       layout: {
         'text-field': ['get', 'label'],
-        'text-font': [theme.font],
-        'text-size': 15,
+        // Bold and italic come from the same font server as the basemap.
+        'text-font': ['match', ['get', 'labelFont'], 'bold', ['literal', ['Noto Sans Bold']], 'italic', ['literal', ['Noto Sans Italic']], ['literal', [theme.font]]],
+        'text-size': ['*', 15, ['coalesce', ['get', 'labelSize'], 1]],
         'text-offset': [0, 1.3],
         'text-anchor': 'top',
         'text-allow-overlap': true,
         'text-ignore-placement': true,
       },
       paint: {
-        'text-color': theme.textColor,
+        'text-color': ['coalesce', ['get', 'labelColor'], theme.textColor],
         'text-halo-color': theme.haloColor,
         'text-halo-width': 1.4,
         'text-opacity': ['coalesce', ['feature-state', 'opacity'], 0],

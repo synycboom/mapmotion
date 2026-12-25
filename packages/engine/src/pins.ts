@@ -58,6 +58,10 @@ export interface PinAppearance {
   emoji?: string;
   /** For 'image' style — a data URL or absolute URL. */
   imageUrl?: string;
+  /** Stop names: size multiplier, colour and weight. */
+  labelSize?: number;
+  labelColor?: string;
+  labelFont?: 'regular' | 'bold' | 'italic';
 }
 
 export const DEFAULT_PIN: PinAppearance = {

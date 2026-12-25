@@ -152,6 +152,9 @@ export function decodeExtras(raw: string | null, defaults: { pin: PinAppearance 
       ...(typeof p.showLabel === 'boolean' ? { showLabel: p.showLabel } : {}),
       ...(str(p.emoji, 8) ? { emoji: str(p.emoji, 8) } : {}),
       ...(linkable(p.imageUrl as string) ? { imageUrl: p.imageUrl as string } : {}),
+      ...(typeof p.labelSize === 'number' ? { labelSize: num(p.labelSize, 0.6, 2.5, 1) } : {}),
+      ...(typeof p.labelColor === 'string' ? { labelColor: normalizeColor(p.labelColor, '#ffffff') } : {}),
+      ...(p.labelFont === 'bold' || p.labelFont === 'italic' ? { labelFont: p.labelFont } : {}),
     };
   }
   if (Array.isArray(o.r)) {

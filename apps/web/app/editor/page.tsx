@@ -2721,6 +2721,42 @@ export default function Editor() {
               />
               <span style={{ fontSize: 10, opacity: 0.55, minWidth: 26 }}>{pin.size.toFixed(1)}×</span>
             </div>
+            {pin.showLabel && (
+              <div data-testid="stop-names" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginTop: 8, fontSize: 11 }}>
+                <span style={{ opacity: 0.6 }}>Names</span>
+                <input
+                  data-testid="label-size"
+                  type="range"
+                  min={0.6}
+                  max={2.5}
+                  step={0.1}
+                  value={pin.labelSize ?? 1}
+                  disabled={exporting}
+                  aria-label="Stop name size"
+                  onChange={(e) => setPin({ ...pin, labelSize: Number(e.target.value) })}
+                  style={{ width: 90 }}
+                />
+                <ColorPicker
+                  testId="label-color"
+                  label="Stop name colour"
+                  value={pin.labelColor ?? styleRef.current.markerTextColor}
+                  alpha={false}
+                  onChange={(c) => setPin({ ...pin, labelColor: c })}
+                />
+                {(['regular', 'bold', 'italic'] as const).map((f) => (
+                  <button
+                    key={f}
+                    data-testid={`label-font-${f}`}
+                    aria-pressed={(pin.labelFont ?? 'regular') === f}
+                    disabled={exporting}
+                    onClick={() => setPin({ ...pin, labelFont: f })}
+                    style={{ ...btn, padding: '2px 8px', fontSize: 11, fontWeight: f === 'bold' ? 700 : 400, fontStyle: f === 'italic' ? 'italic' : 'normal', background: (pin.labelFont ?? 'regular') === f ? '#e8590c' : '#1c2a42' }}
+                  >
+                    {f === 'regular' ? 'Regular' : f === 'bold' ? 'Bold' : 'Italic'}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
 
           <div style={{ marginTop: 16 }}>
