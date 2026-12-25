@@ -24,6 +24,7 @@ import {
   type RegionTrack,
 } from './regions';
 import {
+  isUprightIcon,
   migrateLegacyMode,
   travelMode,
   usesSuppliedGeometry,
@@ -39,6 +40,15 @@ export interface TripStop {
    * The first and last stops are always real stops.
    */
   via?: boolean;
+  /**
+   * The look of the leg that LEAVES this stop: which vehicle rides it
+   * (a VEHICLES id, 'emoji:🚀', 'photo:<key>' or 'none') and its colour.
+   * Kept on the stop so it moves with it when stops are reordered.
+   */
+  legVehicle?: string;
+  legColor?: string;
+  /** Data URL for a 'photo:<key>' vehicle. Never goes into a share link. */
+  legPhoto?: string;
 }
 
 /** Whether stop i is a pass-through point (never the first or the last). */
@@ -307,7 +317,8 @@ export function compileTrip(
       easing: 'glide',
     });
 
-    const color = opts.legColors?.[legIndex] ?? opts.routeColor ?? '#e8590c';
+    const color = opts.legColors?.[legIndex] ?? from.legColor ?? opts.routeColor ?? '#e8590c';
+    const icon = from.legVehicle && from.legVehicle !== 'auto' ? from.legVehicle : spec.icon;
     routes.push({
       id: `route-${i}`,
       coordinates,
@@ -320,9 +331,14 @@ export function compileTrip(
       distanceMeters: opts.legDistances?.[legIndex] ?? undefined,
       durationSeconds: opts.legDurations2?.[legIndex] ?? undefined,
       vehicle:
-        opts.showVehicles === false || spec.icon === 'dot'
+        opts.showVehicles === false || icon === 'dot' || icon === 'none'
           ? undefined
-          : { icon: spec.icon, color, size: Math.min(2.5, Math.max(0.4, opts.vehicleScale ?? 1)) },
+          : {
+              icon,
+              color,
+              size: Math.min(2.5, Math.max(0.4, opts.vehicleScale ?? 1)),
+              ...(isUprightIcon(icon) ? { upright: true } : {}),
+            },
     });
 
     t += legMs;

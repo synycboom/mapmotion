@@ -50,3 +50,24 @@ describe('waypoints', () => {
     expect(p.markers).toHaveLength(2);
   });
 });
+
+describe('leg looks', () => {
+  it('a leg can carry any vehicle, an emoji, or none, and its own colour', () => {
+    const p = compileTrip('t', [
+      { name: 'A', coordinate: [0, 0], legVehicle: 'balloon', legColor: '#123456' },
+      { name: 'B', coordinate: [5, 1], legVehicle: 'emoji:🚀' },
+      { name: 'C', coordinate: [8, 2], legVehicle: 'none' },
+      { name: 'D', coordinate: [10, 0] },
+    ], { legModes: ['car', 'air', 'air'] });
+    expect(p.routes[0]!.vehicle).toMatchObject({ icon: 'balloon', color: '#123456', upright: true });
+    expect(p.routes[0]!.color).toBe('#123456');
+    expect(p.routes[1]!.vehicle).toMatchObject({ icon: 'emoji:🚀', upright: true });
+    expect(p.routes[2]!.vehicle).toBeUndefined();
+  });
+  it('bus is a road mode with its own vehicle', async () => {
+    const { travelMode, needsRouting, modeToCode, codeToMode } = await import('../src');
+    expect(needsRouting('bus')).toBe(true);
+    expect(travelMode('bus').icon).toBe('bus');
+    expect(codeToMode(modeToCode('bus'))).toBe('bus');
+  });
+});

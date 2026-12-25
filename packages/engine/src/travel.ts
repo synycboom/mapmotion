@@ -18,6 +18,7 @@ export type TravelMode =
   | 'air'
   | 'car'
   | 'moto'
+  | 'bus'
   | 'train'
   | 'sea'
   | 'bike'
@@ -76,6 +77,15 @@ export const TRAVEL_MODES: readonly TravelModeSpec[] = [
     profile: 'car',
     glyph: '🏍',
     hint: 'Follows real roads.',
+  },
+  {
+    id: 'bus',
+    label: 'Bus',
+    icon: 'bus',
+    path: 'routed',
+    profile: 'car',
+    glyph: '🚌',
+    hint: 'Coach or bus along real roads.',
   },
   {
     id: 'train',
@@ -165,6 +175,7 @@ const URL_CODES: Record<TravelMode, string> = {
   air: 'f',
   car: 'd',
   moto: 'm',
+  bus: 'u',
   train: 'r',
   sea: 's',
   bike: 'b',
@@ -181,4 +192,35 @@ export function modeToCode(mode: TravelMode): string {
 
 export function codeToMode(code: string | undefined): TravelMode {
   return FROM_CODE.get(code ?? '') ?? 'air';
+}
+
+/**
+ * Vehicles a leg can show, whatever its travel mode. 'auto' means the
+ * mode's own vehicle. Emoji ('emoji:🚀') and photos ('photo:<key>') are
+ * added by the editor on top of this list.
+ */
+export const VEHICLES: readonly { id: string; label: string; glyph: string }[] = [
+  { id: 'auto', label: 'Matches the travel mode', glyph: '✦' },
+  { id: 'plane', label: 'Airliner', glyph: '✈' },
+  { id: 'jet', label: 'Private jet', glyph: '🛩' },
+  { id: 'heli', label: 'Helicopter', glyph: '🚁' },
+  { id: 'balloon', label: 'Hot-air balloon', glyph: '🎈' },
+  { id: 'car', label: 'Car', glyph: '🚗' },
+  { id: 'van', label: 'Camper van', glyph: '🚐' },
+  { id: 'bus', label: 'Bus', glyph: '🚌' },
+  { id: 'lorry', label: 'Lorry', glyph: '🚚' },
+  { id: 'moto', label: 'Motorbike', glyph: '🏍' },
+  { id: 'train', label: 'Train', glyph: '🚆' },
+  { id: 'steam', label: 'Steam train', glyph: '🚂' },
+  { id: 'ship', label: 'Ship', glyph: '⛴' },
+  { id: 'sail', label: 'Sailboat', glyph: '⛵' },
+  { id: 'bike', label: 'Bicycle', glyph: '🚲' },
+  { id: 'walk', label: 'Walker', glyph: '🚶' },
+  { id: 'sleigh', label: 'Sleigh', glyph: '🛷' },
+  { id: 'none', label: 'No vehicle, just the line', glyph: '—' },
+];
+
+/** Icons that stay upright rather than turning to face along the route. */
+export function isUprightIcon(icon: string): boolean {
+  return icon === 'balloon' || icon.startsWith('emoji:') || icon.startsWith('photo:');
 }
