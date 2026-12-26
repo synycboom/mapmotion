@@ -27,10 +27,12 @@ const UPSTREAM_BY_PROFILE: Record<string, string> = {
 // that follows OpenStreetMap railway tracks.
 const RAIL_UPSTREAM = 'https://brouter.de/brouter';
 const TIMEOUT_MS = 6000;
-const RAIL_TIMEOUT_MS = 15000;
+const RAIL_TIMEOUT_MS = 25000;
 const MAX_POINTS = 1200;
 
 export const runtime = 'nodejs';
+// A rail route may need a couple of retries on a busy public router.
+export const maxDuration = 30;
 
 export async function GET(req: Request) {
   const { searchParams } = new URL(req.url);
@@ -113,12 +115,18 @@ type RailHit = { coords: LngLat[]; length: number | null; time: number | null };
 async function brouterRail(a: LngLat, b: LngLat, signal: AbortSignal, why: string[]): Promise<RailHit | null> {
   const base = process.env.RAIL_ROUTER_URL ?? RAIL_UPSTREAM;
   const url = `${base}?lonlats=${a[0]},${a[1]}|${b[0]},${b[1]}&profile=rail&alternativeidx=0&format=geojson`;
-  const res = await fetch(url, { signal, headers: { 'User-Agent': 'Mapmotion/0.1 (map animation tool)' } });
-  if (!res.ok) {
-    // BRouter explains a refusal in plain text; keep a short copy for the reason.
-    why.push(`${res.status} ${(await res.text().catch(() => '')).slice(0, 80)}`);
-    return null;
+  // The public server stops long requests when it is busy ("killed by
+  // thread-priority-watchdog"); a short wait and a retry usually gets through.
+  let res: Response | null = null;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    res = await fetch(url, { signal, headers: { 'User-Agent': 'Mapmotion/0.1 (map animation tool)' } });
+    if (res.ok) break;
+    const text = (await res.text().catch(() => '')).slice(0, 80);
+    why.push(`${res.status} ${text.trim()}`);
+    if (!/watchdog|busy|timeout/i.test(text)) return null;
+    await new Promise((r) => setTimeout(r, 1200 * (attempt + 1)));
   }
+  if (!res?.ok) return null;
   const json = (await res.json()) as {
     features?: Array<{ properties?: Record<string, string>; geometry?: { coordinates?: number[][] } }>;
   };
