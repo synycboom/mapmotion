@@ -77,6 +77,7 @@ import {
   applyGrid,
   applyProjection,
   applyTerrain,
+  applySky,
   countLabelLayers,
   type LabelCategory,
 } from '../../lib/mapAppearance';
@@ -889,6 +890,8 @@ export default function Editor() {
       applyGrid(map, next.grid);
       applyProjection(map, next.projection);
       applyTerrain(map, next.terrain);
+      // A full-frame key colour hides the basemap, and a sky would show up in the key.
+      applySky(map, !hideBaseRef.current);
       setLayerCounts(countLabelLayers(map));
       if (hideBaseRef.current) setBasemapHidden(map, true);
     } catch {
