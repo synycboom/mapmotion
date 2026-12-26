@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { LanguagePicker } from '../components/UiLanguage';
 import s from './landing.module.css';
 
 /**
@@ -202,6 +203,7 @@ export default function LandingPage() {
           <a href="#features">Features</a>
           <a href="#faq">FAQ</a>
           <Link href="/tools">Travel tools</Link>
+          <LanguagePicker />
           <Link href={EDITOR} className={s.navCta} data-testid="cta-header">
             Open the editor
           </Link>

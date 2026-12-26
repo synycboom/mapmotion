@@ -1,5 +1,6 @@
 
 import type { CSSProperties, ReactNode } from 'react';
+import { LanguagePicker } from '../components/UiLanguage';
 
 export const card: CSSProperties = { background: '#0f1a2b', border: '1px solid #24334d', borderRadius: 10, padding: 16 };
 export const btn: CSSProperties = { background: '#1c2a42', color: '#e6edf5', border: '1px solid #34496b', borderRadius: 6, padding: '7px 12px', fontSize: 13, cursor: 'pointer' };
@@ -18,6 +19,7 @@ export function ToolPage({ title, intro, children }: { title: string; intro: str
           <a href="/tools/timeline" style={{ color: '#9fb0c8' }}>Timeline</a>
           <a href="/tools/visa" style={{ color: '#9fb0c8' }}>Stay calculators</a>
         </nav>
+        <LanguagePicker style={{ marginLeft: 'auto' }} />
       </header>
       <main style={{ maxWidth: 980, margin: '0 auto', padding: '22px 16px 60px', boxSizing: 'border-box' }}>
         <h1 style={{ fontSize: 26, margin: '0 0 6px' }}>{title}</h1>

@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import type { Viewport } from 'next';
+import { UiTranslator } from '../components/UiLanguage';
 
 export const metadata = {
   title: 'Mapmotion — animated map videos',
@@ -38,6 +39,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         }}
       >
         {children}
+        <UiTranslator />
       </body>
     </html>
   );
