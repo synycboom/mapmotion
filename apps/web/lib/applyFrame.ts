@@ -6,6 +6,7 @@ import {
   type Project,
 } from '@mapmotion/engine';
 import { ensureMarkerImages, ensureVehicleIcons, vehicleImageId } from './vehicleIcons';
+import { drawModel, hasModel, MODEL_PX } from './vehicle3d';
 import { countriesIfLoaded, loadCountries } from './countries';
 import {
   ANNOTATION_SOURCES,
@@ -71,6 +72,23 @@ export class FrameApplier {
 
   /** Every layer/source id this applier owns, for clean teardown. */
   private ownedLayers: string[] = [];
+  /** Last view each 3D vehicle was drawn at, to skip redrawing a still one. */
+  private modelKeys = new Map<string, string>();
+  private modelCanvas: HTMLCanvasElement | null = null;
+
+  /** Draw a route's 3D vehicle for this heading and tilt, if they changed. */
+  private drawModelFor(routeId: string, icon: string, color: string, heading: number, pitch: number): void {
+    const h = ((Math.round(heading) % 360) + 360) % 360;
+    const p = Math.round(pitch);
+    const key = `${icon}|${color}|${h}|${p}`;
+    const img = modelImageId(routeId);
+    if (this.modelKeys.get(routeId) === key || !this.map.hasImage(img)) return;
+    this.modelCanvas ??= Object.assign(document.createElement('canvas'), { width: MODEL_PX, height: MODEL_PX });
+    const ctx = this.modelCanvas.getContext('2d', { willReadFrequently: true });
+    if (!ctx || !drawModel(ctx, icon, color, { heading: h, pitch: p })) return;
+    this.map.updateImage(img, ctx.getImageData(0, 0, MODEL_PX, MODEL_PX));
+    this.modelKeys.set(routeId, key);
+  }
   private ownedSources: string[] = [];
 
   /**
@@ -304,7 +322,33 @@ export class FrameApplier {
           'line-width': r.widthPx ?? 4,
         },
       });
-      if (r.vehicle) {
+      if (r.vehicle && r.vehicle.model && hasModel(r.vehicle.icon)) {
+        // A 3D model, drawn for each frame into its own image already turned
+        // and tilted, so the layer itself stays level with the screen.
+        const img = modelImageId(r.id);
+        if (!this.map.hasImage(img)) {
+          this.map.addImage(img, { width: MODEL_PX, height: MODEL_PX, data: new Uint8Array(MODEL_PX * MODEL_PX * 4) }, { pixelRatio: 2 });
+        }
+        this.modelKeys.delete(r.id);
+        this.addSource(`vehicle-${r.id}`, { type: 'geojson', data: emptyPoint() });
+        this.addLayer({
+          id: `route-vehicle-${r.id}`,
+          type: 'symbol',
+          source: `vehicle-${r.id}`,
+          layout: {
+            'icon-image': img,
+            // Bigger than the flat icons: a model needs room to show its shape.
+            'icon-size': ['*', 1, ['coalesce', ['get', 'size'], 1]],
+            'icon-rotation-alignment': 'viewport',
+            'icon-pitch-alignment': 'viewport',
+            'icon-allow-overlap': true,
+            'icon-ignore-placement': true,
+          },
+          paint: {
+            'icon-opacity': ['coalesce', ['get', 'opacity'], 0],
+          },
+        });
+      } else if (r.vehicle) {
         // A sprite that rides the path, rotated to face its direction of
         // travel. Replaces the plain head dot for modes that have a vehicle.
         this.addSource(`vehicle-${r.id}`, { type: 'geojson', data: emptyPoint() });
@@ -538,6 +582,9 @@ export class FrameApplier {
       );
 
       const vehicle = frame.vehicles[r.id];
+      if (vehicle && vehicle.opacity > 0 && r.vehicle?.model && hasModel(r.vehicle.icon)) {
+        this.drawModelFor(r.id, r.vehicle.icon, r.vehicle.color, vehicle.bearing - frame.camera.bearing, frame.camera.pitch ?? 0);
+      }
       const vehicleSrc = map.getSource(`vehicle-${r.id}`) as
         | maplibregl.GeoJSONSource
         | undefined;
@@ -696,4 +743,9 @@ export function setBasemapHidden(map: MLMap, hidden: boolean): void {
 /** A new style brings new layers: drop what was saved for the old ones. */
 export function forgetBasemap(map: MLMap): void {
   hiddenBasemap.delete(map);
+}
+
+/** MapLibre image id of a route's 3D vehicle picture. */
+export function modelImageId(routeId: string): string {
+  return `mm-v3d-${routeId}`;
 }
