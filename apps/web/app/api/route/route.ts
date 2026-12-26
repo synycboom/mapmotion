@@ -110,11 +110,15 @@ type RailHit = { coords: LngLat[]; length: number | null; time: number | null };
 
 /** One BRouter rail request. Null on any miss (BRouter answers 400 when a
  *  point is too far from a track to snap to). */
-async function brouterRail(a: LngLat, b: LngLat, signal: AbortSignal): Promise<RailHit | null> {
+async function brouterRail(a: LngLat, b: LngLat, signal: AbortSignal, why: string[]): Promise<RailHit | null> {
   const base = process.env.RAIL_ROUTER_URL ?? RAIL_UPSTREAM;
   const url = `${base}?lonlats=${a[0]},${a[1]}|${b[0]},${b[1]}&profile=rail&alternativeidx=0&format=geojson`;
   const res = await fetch(url, { signal, headers: { 'User-Agent': 'Mapmotion/0.1 (map animation tool)' } });
-  if (!res.ok) return null;
+  if (!res.ok) {
+    // BRouter explains a refusal in plain text; keep a short copy for the reason.
+    why.push(`${res.status} ${(await res.text().catch(() => '')).slice(0, 80)}`);
+    return null;
+  }
   const json = (await res.json()) as {
     features?: Array<{ properties?: Record<string, string>; geometry?: { coordinates?: number[][] } }>;
   };
@@ -154,12 +158,14 @@ async function rail(from: LngLat, to: LngLat) {
   try {
     // A city centre is often too far from a track for BRouter to snap to,
     // so a miss is retried from the nearest stations.
-    let hit = await brouterRail(from, to, ctrl.signal);
+    const why: string[] = [];
+    let hit = await brouterRail(from, to, ctrl.signal, why);
     if (!hit) {
       const [sa, sb] = await Promise.all([nearestStation(from, ctrl.signal), nearestStation(to, ctrl.signal)]);
-      if (sa || sb) hit = await brouterRail(sa ?? from, sb ?? to, ctrl.signal);
+      why.push(`stations ${sa ? 'found' : 'none'}/${sb ? 'found' : 'none'}`);
+      if (sa || sb) hit = await brouterRail(sa ?? from, sb ?? to, ctrl.signal, why);
     }
-    if (!hit) return degraded('no-rail-route');
+    if (!hit) return degraded(`no-rail-route: ${why.join('; ')}`);
     const coords = hit.coords;
     // A snap far from the stop means there is no railway there, and an arc
     // reads better than a long detour.
