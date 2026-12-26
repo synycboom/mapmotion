@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { simplifyLine, type LngLat } from '@mapmotion/engine';
 
 /**
- * Road routing for 'drive' legs.
+ * Road and rail routing for routed legs.
  *
  * Proxied rather than called from the browser so the upstream can be swapped
  * (or given a key) without touching the client, and so responses can be
@@ -23,7 +23,11 @@ const UPSTREAM_BY_PROFILE: Record<string, string> = {
   bike: 'https://routing.openstreetmap.de/routed-bike/route/v1/bike',
   foot: 'https://routing.openstreetmap.de/routed-foot/route/v1/foot',
 };
+// Rail has no OSRM instance; BRouter's public server has a 'rail' profile
+// that follows OpenStreetMap railway tracks.
+const RAIL_UPSTREAM = 'https://brouter.de/brouter';
 const TIMEOUT_MS = 6000;
+const RAIL_TIMEOUT_MS = 15000;
 const MAX_POINTS = 1200;
 
 export const runtime = 'nodejs';
@@ -41,6 +45,7 @@ export async function GET(req: Request) {
   }
 
   const requested = searchParams.get('profile') ?? 'car';
+  if (requested === 'rail') return rail(from, to);
   const profile = requested in UPSTREAM_BY_PROFILE ? requested : 'car';
   // ROUTER_URL overrides every profile (used by tests against a mock).
   const base = process.env.ROUTER_URL ?? UPSTREAM_BY_PROFILE[profile]!;
@@ -96,6 +101,60 @@ export async function GET(req: Request) {
     return degraded(
       (e as Error)?.name === 'AbortError' ? 'timeout' : 'unreachable',
     );
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function rail(from: LngLat, to: LngLat) {
+  const base = process.env.RAIL_ROUTER_URL ?? RAIL_UPSTREAM;
+  const url =
+    `${base}?lonlats=${from[0]},${from[1]}|${to[0]},${to[1]}` +
+    `&profile=rail&alternativeidx=0&format=geojson`;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), RAIL_TIMEOUT_MS);
+  try {
+    const res = await fetch(url, {
+      signal: ctrl.signal,
+      headers: { 'User-Agent': 'Mapmotion/0.1 (map animation tool)' },
+    });
+    if (!res.ok) return degraded(`upstream-${res.status}`);
+    const json = (await res.json()) as {
+      features?: Array<{
+        properties?: Record<string, string>;
+        geometry?: { coordinates?: number[][] };
+      }>;
+    };
+    const f = json.features?.[0];
+    const raw = f?.geometry?.coordinates;
+    if (!Array.isArray(raw) || raw.length < 2) return degraded('no-geometry');
+    const coords = raw.map((c) => [c[0]!, c[1]!] as LngLat);
+    // BRouter snaps to the nearest track; a snap far from the stop means
+    // there is no railway there, and an arc reads better than a detour.
+    const km = (a: LngLat, b: LngLat) =>
+      Math.hypot((a[0] - b[0]) * Math.cos((a[1] * Math.PI) / 180), a[1] - b[1]) * 111;
+    if (km(coords[0]!, from) > 25 || km(coords[coords.length - 1]!, to) > 25) {
+      return degraded('no-rail-nearby');
+    }
+    let geometry = simplifyLine(coords, 0.0015);
+    if (geometry.length > MAX_POINTS) geometry = simplifyLine(coords, 0.006);
+    // Start and end exactly at the stops, so the train leaves from the pin.
+    geometry = [from, ...geometry, to];
+    const length = Number(f?.properties?.['track-length']);
+    const time = Number(f?.properties?.['total-time']);
+    return NextResponse.json(
+      {
+        geometry,
+        profile: 'rail',
+        distanceMeters: Number.isFinite(length) ? length : null,
+        durationSeconds: Number.isFinite(time) ? time : null,
+        points: geometry.length,
+        rawPoints: coords.length,
+      },
+      { headers: { 'Cache-Control': 'public, max-age=86400' } },
+    );
+  } catch (e) {
+    return degraded((e as Error)?.name === 'AbortError' ? 'timeout' : 'unreachable');
   } finally {
     clearTimeout(timer);
   }

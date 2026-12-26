@@ -116,7 +116,10 @@ describe('travel mode registry', () => {
     expect(needsRouting('bike')).toBe(true);
     expect(needsRouting('walk')).toBe(true);
     expect(needsRouting('air')).toBe(false);
-    expect(needsRouting('train')).toBe(false);
+    expect(needsRouting('train')).toBe(true);
+    expect(needsRouting('sea')).toBe(true);
+    expect(travelMode('train').profile).toBe('rail');
+    expect(travelMode('sea').profile).toBe('sea');
     expect(needsRouting('file')).toBe(false);
   });
 
@@ -146,10 +149,19 @@ describe('compile with travel modes', () => {
     expect(p.routes[0]!.coordinates).toHaveLength(97);
   });
 
-  it('train and ferry fall back to an arc (no routing engine)', () => {
+  it('train and ferry fall back to an arc until a route comes back', () => {
     for (const mode of ['train', 'sea'] as const) {
       expect(compileTrip('t', STOPS, { legModes: [mode] }).routes[0]!.coordinates)
         .toHaveLength(97);
+    }
+  });
+
+  it('train and ferry follow the geometry the router found', () => {
+    const line: [number, number][] = [STOPS[0]!.coordinate, [5, 5], [6, 4], STOPS[1]!.coordinate];
+    for (const mode of ['train', 'sea'] as const) {
+      const c = compileTrip('t', STOPS, { legModes: [mode], legGeometries: [line] }).routes[0]!.coordinates;
+      expect(c.length).toBeGreaterThanOrEqual(3);
+      expect(c.length).toBeLessThan(97);
     }
   });
 

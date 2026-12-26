@@ -21,3 +21,4 @@ export * from './recap';
 export * from './timeline';
 export * from './shots';
 export * from './visa';
+export * from './searoute';

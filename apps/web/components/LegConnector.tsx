@@ -127,10 +127,16 @@ export function LegConnector({
       {status === 'loading' && <span style={{ opacity: 0.5 }}>finding route…</span>}
       {status === 'fallback' && mode !== 'file' && (
         <span
-          title="No road route between these points — showing a direct line instead."
+          title={
+            mode === 'train'
+              ? 'No rail line found between these points, so the train flies a curve instead.'
+              : mode === 'sea'
+                ? 'No sea route found between these points, so the ferry flies a curve instead.'
+                : 'No road route between these points — showing a direct line instead.'
+          }
           style={{ color: '#ffc078' }}
         >
-          no road route
+          {mode === 'train' ? 'no rail line' : mode === 'sea' ? 'no sea route' : 'no road route'}
         </span>
       )}
       {status === 'fallback' && mode === 'file' && (
