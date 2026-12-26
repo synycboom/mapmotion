@@ -341,3 +341,120 @@ export function applyGrid(map: MLMap, on: boolean | undefined): void {
     ours,
   );
 }
+
+// ---------------------------------------------------------------------------
+// Sky: what fills the map above the horizon and behind tall terrain
+// ---------------------------------------------------------------------------
+
+type RGB = [number, number, number];
+
+function parseColor(c: unknown): RGB | null {
+  if (typeof c !== 'string') return null;
+  const s = c.trim().toLowerCase();
+  let m = /^#([0-9a-f]{3})$/.exec(s);
+  if (m) return [...m[1]!].map((h) => parseInt(h + h, 16)) as RGB;
+  m = /^#([0-9a-f]{6})([0-9a-f]{2})?$/.exec(s);
+  if (m) return [0, 2, 4].map((i) => parseInt(m![1]!.slice(i, i + 2), 16)) as RGB;
+  m = /^rgba?\(([^)]+)\)$/.exec(s);
+  if (m) {
+    const p = m[1]!.split(/[ ,/]+/).filter(Boolean).slice(0, 3).map(Number);
+    if (p.length === 3 && p.every(Number.isFinite)) return p as RGB;
+  }
+  m = /^hsla?\(([^)]+)\)$/.exec(s);
+  if (m) {
+    const [h, sat, l] = m[1]!.split(/[ ,/]+/).filter(Boolean).map((v) => parseFloat(v));
+    if ([h, sat, l].every((v) => Number.isFinite(v))) {
+      const S = sat! / 100, L = l! / 100;
+      const k = (n: number) => (n + h! / 30) % 12;
+      const a = S * Math.min(L, 1 - L);
+      const f = (n: number) => L - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
+      return [f(0), f(8), f(4)].map((v) => Math.round(v * 255)) as RGB;
+    }
+  }
+  return null;
+}
+
+const hex = (c: RGB) => '#' + c.map((v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('');
+const mix = (a: RGB, b: RGB, t: number): RGB => [0, 1, 2].map((i) => a[i]! + (b[i]! - a[i]!) * t) as RGB;
+const luma = (c: RGB) => (0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]) / 255;
+
+export interface SkyColors {
+  /** High up in the sky. */
+  sky: string;
+  /** Where the sky meets the land. Also fills anything the map didn't draw. */
+  horizon: string;
+}
+
+/** The basemap's own land colour: its background layer, or a light default. */
+function landColor(map: MLMap): RGB {
+  try {
+    const bg = map.getStyle()?.layers?.find((l) => l.type === 'background');
+    if (bg) {
+      const c = parseColor(map.getPaintProperty(bg.id, 'background-color'));
+      if (c) return c;
+    }
+  } catch {
+    /* fall through */
+  }
+  return [242, 239, 233];
+}
+
+/**
+ * Sky colours that suit the basemap: a soft blue over light maps and a deep
+ * night blue over dark ones, both fading into the land colour at the horizon,
+ * so a tilted map never shows bare black where nothing was drawn.
+ */
+export function skyColorsFor(land: RGB): SkyColors {
+  const dark = luma(land) < 0.42;
+  const top: RGB = dark ? [12, 20, 38] : [150, 196, 234];
+  const sky = mix(top, land, dark ? 0.25 : 0.15);
+  const horizon = mix(land, dark ? [40, 54, 82] : [222, 234, 244], 0.55);
+  return { sky: hex(sky), horizon: hex(horizon) };
+}
+
+/**
+ * Give the map a sky. MapLibre leaves the sky empty when a style has none,
+ * and it also leaves empty whatever lies behind tall terrain beyond the tiles
+ * it loaded. Both showed as black on a tilted map. The container gets the
+ * same colour, so anything still undrawn blends in, and the exporter fills
+ * its frame with it too (see skyFill).
+ */
+export function applySky(map: MLMap, enabled = true): SkyColors | null {
+  const container = map.getContainer() as HTMLElement;
+  if (!enabled) {
+    try {
+      map.setSky({ 'sky-color': 'rgba(0,0,0,0)', 'horizon-color': 'rgba(0,0,0,0)', 'fog-color': 'rgba(0,0,0,0)', 'sky-horizon-blend': 0, 'horizon-fog-blend': 0, 'fog-ground-blend': 1, 'atmosphere-blend': 0 });
+    } catch {
+      /* decorative */
+    }
+    container.style.background = '';
+    skyByMap.delete(map);
+    return null;
+  }
+  const land = landColor(map);
+  const colors = skyColorsFor(land);
+  try {
+    map.setSky({
+      'sky-color': colors.sky,
+      'horizon-color': colors.horizon,
+      'fog-color': colors.horizon,
+      'sky-horizon-blend': 0.6,
+      'horizon-fog-blend': 0.6,
+      // Only the far distance fades, so the map itself stays crisp.
+      'fog-ground-blend': 0.85,
+      'atmosphere-blend': 0,
+    });
+  } catch {
+    /* decorative */
+  }
+  container.style.background = `linear-gradient(to bottom, ${colors.sky}, ${colors.horizon} 70%)`;
+  skyByMap.set(map, colors);
+  return colors;
+}
+
+const skyByMap = new WeakMap<MLMap, SkyColors>();
+
+/** What the exporter paints under each frame, so undrawn pixels match the preview. */
+export function skyFill(map: MLMap): SkyColors | null {
+  return skyByMap.get(map) ?? null;
+}

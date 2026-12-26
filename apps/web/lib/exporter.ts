@@ -1,6 +1,7 @@
 import type { Map as MLMap } from 'maplibre-gl';
 import { sceneAt, type FrameState, type LngLat, type Project } from '@mapmotion/engine';
 import { drawTitles } from './drawTitles';
+import { skyFill } from './mapAppearance';
 import type { Inset } from './layout';
 import type { FrameApplier } from './applyFrame';
 import { Muxer as Mp4Muxer, ArrayBufferTarget as Mp4Target } from 'mp4-muxer';
@@ -538,7 +539,20 @@ function composite(
     const p = map.project(ll as [number, number]);
     return Number.isFinite(p.x) && Number.isFinite(p.y) ? [box.x + p.x * k, box.y + p.y * k] : null;
   };
+  // Anything the map left undrawn (high in the sky, behind tall terrain)
+  // gets the preview's sky colours rather than black or the last frame.
+  const sky = skyFill(map);
+  const paintSky = (x: number, y: number, w: number, h: number) => {
+    if (!sky) return;
+    const g = ctx.createLinearGradient(0, y, 0, y + h);
+    g.addColorStop(0, sky.sky);
+    g.addColorStop(0.7, sky.horizon);
+    g.addColorStop(1, sky.horizon);
+    ctx.fillStyle = g;
+    ctx.fillRect(x, y, w, h);
+  };
   if (!opts.chroma) {
+    paintSky(0, 0, width, height);
     ctx.drawImage(mapCanvas, 0, 0, width, height);
     opts.overlay?.(ctx, frame, tMs, width, height, place, box);
     drawTitles(ctx, titles, width, height);
@@ -553,6 +567,7 @@ function composite(
     ctx.save();
     roundRect(ctx, inset.x, inset.y, inset.w, inset.h, inset.radius);
     ctx.clip();
+    paintSky(inset.x, inset.y, inset.w, inset.h);
     ctx.drawImage(mapCanvas, inset.x, inset.y, inset.w, inset.h);
     ctx.restore();
     ctx.save();
