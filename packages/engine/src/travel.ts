@@ -7,10 +7,9 @@
  *   2. which routing profile to ask for, if any
  *   3. what vehicle rides along it
  *
- * Rail and sea have no public routing engine we can use, so they draw a
- * great-circle arc — which is also what a viewer expects from a stylised
- * ferry or train line. Being explicit about that here beats silently
- * failing to route.
+ * Trains ask a rail router (BRouter's rail profile) for real track, and
+ * ferries are routed across the water by the web app itself. Both fall back
+ * to a great-circle arc when no route comes back, like every routed leg.
  */
 
 export type TravelMode =
@@ -28,8 +27,12 @@ export type TravelMode =
 /** How the path between two stops is produced. */
 export type PathKind = 'straight' | 'arc' | 'routed' | 'supplied';
 
-/** OSRM profile names on the FOSSGIS community instance. */
-export type RoutingProfile = 'car' | 'bike' | 'foot';
+/**
+ * Routing profiles: OSRM's on the FOSSGIS community instance (car, bike,
+ * foot), BRouter's 'rail', and 'sea', which the web app routes itself over
+ * the map's water.
+ */
+export type RoutingProfile = 'car' | 'bike' | 'foot' | 'rail' | 'sea';
 
 export interface TravelModeSpec {
   id: TravelMode;
@@ -91,17 +94,19 @@ export const TRAVEL_MODES: readonly TravelModeSpec[] = [
     id: 'train',
     label: 'Train',
     icon: 'train',
-    path: 'arc',
+    path: 'routed',
+    profile: 'rail',
     glyph: '🚆',
-    hint: 'Stylised arc — no public rail routing engine.',
+    hint: 'Follows real rail lines.',
   },
   {
     id: 'sea',
     label: 'Ferry',
     icon: 'ship',
-    path: 'arc',
+    path: 'routed',
+    profile: 'sea',
     glyph: '⛴',
-    hint: 'Stylised arc across water.',
+    hint: 'Sails round the land, through straits and between islands.',
   },
   {
     id: 'bike',

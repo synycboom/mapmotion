@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { needsRouting, travelMode, type LegMode, type LngLat, type TripStop } from '@mapmotion/engine';
+import { seaRoute } from './seaLanes';
 
 export type LegStatus = 'idle' | 'loading' | 'ok' | 'fallback';
 
@@ -85,6 +86,13 @@ export function useLegRoutes(stops: TripStop[], modes: LegMode[]): LegRoutes {
         missing.map(async ({ i, k, profile }) => {
           const from = stops[i]!;
           const to = stops[i + 1]!;
+          if (profile === 'sea') {
+            // Ferries are routed here, over the map's own water tiles.
+            const g = await seaRoute(from.coordinate, to.coordinate).catch(() => null);
+            cache.current.set(k, g);
+            metrics.current.set(k, { distanceMeters: null, durationSeconds: null });
+            return;
+          }
           try {
             const qs = new URLSearchParams({
               from: `${from.coordinate[0]},${from.coordinate[1]}`,
