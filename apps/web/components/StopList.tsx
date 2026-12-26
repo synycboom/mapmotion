@@ -11,6 +11,9 @@ export function StopList({
   legStatuses,
   legMetrics,
   stopZooms,
+  stopBearings,
+  stopPitches,
+  onClearView,
   autoZooms,
   onRemove,
   onMove,
@@ -26,6 +29,11 @@ export function StopList({
   legMetrics: (LegMetrics | null)[];
   /** Per-stop zoom override; `null` means "use the project framing". */
   stopZooms: (number | null)[];
+  /** Rotation and tilt saved from the map, parallel to stops. */
+  stopBearings?: (number | null)[];
+  stopPitches?: (number | null)[];
+  /** Clear a view saved from the map. */
+  onClearView?: (i: number) => void;
   /** What the project framing would pick, shown as the placeholder value. */
   autoZooms: number[];
   onRemove: (i: number) => void;
@@ -129,6 +137,25 @@ export function StopList({
               auto={autoZooms[i] ?? 5}
               onSet={onSetStopZoom}
             />
+            {(stopBearings?.[i] != null || stopPitches?.[i] != null) && (
+              <div
+                data-testid={`stop-view-${i}`}
+                style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '0 8px 5px', fontSize: 10, color: '#c4d0e0' }}
+              >
+                <span>
+                  🎥 View from the map: tilt {Math.round(stopPitches?.[i] ?? 0)}°, turned {Math.round(stopBearings?.[i] ?? 0)}°
+                </span>
+                {onClearView && (
+                  <button
+                    data-testid={`stop-view-clear-${i}`}
+                    onClick={() => onClearView(i)}
+                    style={{ background: 'transparent', border: '1px solid #2c3d5c', color: '#9fb0c8', borderRadius: 4, fontSize: 9, padding: '1px 5px', cursor: 'pointer' }}
+                  >
+                    clear
+                  </button>
+                )}
+              </div>
+            )}
 
             {/* Connector between this stop and the next: how do we travel? */}
             {i < stops.length - 1 && (

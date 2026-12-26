@@ -53,6 +53,7 @@ export type AnalyticsEvent =
   | 'length_fitted'
   | 'photos_imported'
   | 'timeline_imported'
+  | 'stop_view_saved'
   | 'region_added'
   | 'annotation_added';
 
