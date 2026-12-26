@@ -333,6 +333,9 @@
 }
 
 @media (max-width: 600px) {
+  .nav {
+    gap: 10px;
+  }
   .nav a:not(.navCta) {
     display: none;
   }

@@ -55,6 +55,7 @@ import { AudioPanel } from '../../components/AudioPanel';
 import { AudioPreview, type AudioSource } from '../../lib/audioSource';
 import { PlaceSearch } from '../../components/PlaceSearch';
 import { MapControls } from '../../components/MapControls';
+import { LanguagePicker } from '../../components/UiLanguage';
 import { StopPlacer } from '../../components/StopPlacer';
 import { TimelineImport, type TimelinePick } from '../../components/TimelineImport';
 import type { LegLookChange } from '../../components/LegLook';
@@ -2061,6 +2062,7 @@ export default function Editor() {
           </button>
         ))}
       </div>
+      <LanguagePicker style={{ marginLeft: 'auto' }} />
       <button
         data-testid="copy-link"
         onClick={() => {
@@ -2068,7 +2070,7 @@ export default function Editor() {
           track('link_copied', { stops: stops.length, style: styleId });
           setCopied(true);
         }}
-        style={{ ...btn, marginLeft: 'auto', padding: '5px 11px', fontSize: 12 }}
+        style={{ ...btn, padding: '5px 11px', fontSize: 12 }}
       >
         {copied ? 'Link copied ✓' : 'Share link'}
       </button>

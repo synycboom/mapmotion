@@ -88,7 +88,7 @@ export function StopList({
                 {s.via && i > 0 && i < stops.length - 1 ? '·' : ++number}
               </span>
               <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', opacity: s.via ? 0.7 : 1 }}>
-                {s.name}
+                <span translate="no">{s.name}</span>
                 {s.via && i > 0 && i < stops.length - 1 && (
                   <span style={{ fontSize: 10, opacity: 0.7, marginLeft: 6 }}>passes through</span>
                 )}

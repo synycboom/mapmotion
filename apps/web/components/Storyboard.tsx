@@ -118,7 +118,7 @@ export function Storyboard({
                   whiteSpace: 'nowrap',
                 }}
               >
-                {stop.name}
+                <span translate="no">{stop.name}</span>
               </span>
               <span style={{ fontSize: 9, opacity: 0.5 }}>{secs(dwell)}</span>
             </button>
