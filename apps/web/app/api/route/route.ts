@@ -160,24 +160,6 @@ async function nearestStation(p: LngLat, signal: AbortSignal): Promise<LngLat | 
 const kmBetween = (a: LngLat, b: LngLat) =>
   Math.hypot((a[0] - b[0]) * Math.cos((a[1] * Math.PI) / 180), a[1] - b[1]) * 111;
 
-/** The first attempt that finds a route, or null when none does. */
-function firstHit(attempts: Promise<RailHit | null>[]): Promise<RailHit | null> {
-  return new Promise((resolve) => {
-    let left = attempts.length;
-    for (const a of attempts) {
-      a.then(
-        (h) => {
-          if (h) resolve(h);
-          else if (--left === 0) resolve(null);
-        },
-        () => {
-          if (--left === 0) resolve(null);
-        },
-      );
-    }
-  });
-}
-
 /**
  * A long rail route asked in `parts` pieces, joined at the stations nearest
  * evenly spaced points on the straight line. Null if any piece fails.
@@ -191,11 +173,15 @@ async function inPieces(from: LngLat, to: LngLat, parts: number, signal: AbortSi
   );
   const [sa, sb] = await Promise.all([nearestStation(from, signal), nearestStation(to, signal)]);
   const points = [sa ?? from, ...mids.filter((m): m is LngLat => !!m), sb ?? to];
-  const legs = await Promise.all(points.slice(1).map((b, i) => brouterRail(points[i]!, b, signal, why)));
-  if (legs.some((l) => !l)) return null;
+  const legs: RailHit[] = [];
+  for (let i = 1; i < points.length; i++) {
+    const leg = await brouterRail(points[i - 1]!, points[i]!, signal, why);
+    if (!leg) return null;
+    legs.push(leg);
+  }
   const coords: LngLat[] = [];
   let length = 0, time = 0;
-  for (const l of legs as RailHit[]) {
+  for (const l of legs) {
     coords.push(...(coords.length ? l.coords.slice(1) : l.coords));
     length += l.length ?? 0;
     time += l.time ?? 0;
@@ -223,10 +209,11 @@ async function rail(from: LngLat, to: LngLat) {
     // The busy public router turns long searches away, so a long leg is also
     // asked in pieces between stations along the way, at the same time; the
     // first complete answer wins.
+    // One request at a time: the public router turns requests away when it
+    // is busy, and parallel ones from us only add to that.
     const km = kmBetween(from, to);
-    const attempts = [whole()];
-    if (km > 250) attempts.push(inPieces(from, to, Math.ceil(km / 220), ctrl.signal, why));
-    const hit = await firstHit(attempts);
+    let hit = await whole();
+    if (!hit && km > 250) hit = await inPieces(from, to, Math.ceil(km / 220), ctrl.signal, why);
     if (!hit) return degraded(`no-rail-route: ${why.join('; ')}`);
     const coords = hit.coords;
     // A snap far from the stop means there is no railway there, and an arc
