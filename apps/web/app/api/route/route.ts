@@ -106,48 +106,76 @@ export async function GET(req: Request) {
   }
 }
 
-async function rail(from: LngLat, to: LngLat) {
+type RailHit = { coords: LngLat[]; length: number | null; time: number | null };
+
+/** One BRouter rail request. Null on any miss (BRouter answers 400 when a
+ *  point is too far from a track to snap to). */
+async function brouterRail(a: LngLat, b: LngLat, signal: AbortSignal): Promise<RailHit | null> {
   const base = process.env.RAIL_ROUTER_URL ?? RAIL_UPSTREAM;
-  const url =
-    `${base}?lonlats=${from[0]},${from[1]}|${to[0]},${to[1]}` +
-    `&profile=rail&alternativeidx=0&format=geojson`;
+  const url = `${base}?lonlats=${a[0]},${a[1]}|${b[0]},${b[1]}&profile=rail&alternativeidx=0&format=geojson`;
+  const res = await fetch(url, { signal, headers: { 'User-Agent': 'Mapmotion/0.1 (map animation tool)' } });
+  if (!res.ok) return null;
+  const json = (await res.json()) as {
+    features?: Array<{ properties?: Record<string, string>; geometry?: { coordinates?: number[][] } }>;
+  };
+  const f = json.features?.[0];
+  const raw = f?.geometry?.coordinates;
+  if (!Array.isArray(raw) || raw.length < 2) return null;
+  const length = Number(f?.properties?.['track-length']);
+  const time = Number(f?.properties?.['total-time']);
+  return {
+    coords: raw.map((c) => [c[0]!, c[1]!] as LngLat),
+    length: Number.isFinite(length) ? length : null,
+    time: Number.isFinite(time) ? time : null,
+  };
+}
+
+/** The nearest railway station to a point (Photon), within ~20 km. */
+async function nearestStation(p: LngLat, signal: AbortSignal): Promise<LngLat | null> {
+  const base = process.env.STATION_LOOKUP_URL ?? 'https://photon.komoot.io/reverse';
+  const url = `${base}?lon=${p[0]}&lat=${p[1]}&osm_tag=railway:station&radius=20&limit=1`;
+  try {
+    const res = await fetch(url, { signal, headers: { 'User-Agent': 'Mapmotion/0.1 (map animation tool)' } });
+    if (!res.ok) return null;
+    const json = (await res.json()) as { features?: Array<{ geometry?: { coordinates?: number[] } }> };
+    const c = json.features?.[0]?.geometry?.coordinates;
+    return c && Number.isFinite(c[0]) && Number.isFinite(c[1]) ? [c[0]!, c[1]!] : null;
+  } catch {
+    return null;
+  }
+}
+
+const kmBetween = (a: LngLat, b: LngLat) =>
+  Math.hypot((a[0] - b[0]) * Math.cos((a[1] * Math.PI) / 180), a[1] - b[1]) * 111;
+
+async function rail(from: LngLat, to: LngLat) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), RAIL_TIMEOUT_MS);
   try {
-    const res = await fetch(url, {
-      signal: ctrl.signal,
-      headers: { 'User-Agent': 'Mapmotion/0.1 (map animation tool)' },
-    });
-    if (!res.ok) return degraded(`upstream-${res.status}`);
-    const json = (await res.json()) as {
-      features?: Array<{
-        properties?: Record<string, string>;
-        geometry?: { coordinates?: number[][] };
-      }>;
-    };
-    const f = json.features?.[0];
-    const raw = f?.geometry?.coordinates;
-    if (!Array.isArray(raw) || raw.length < 2) return degraded('no-geometry');
-    const coords = raw.map((c) => [c[0]!, c[1]!] as LngLat);
-    // BRouter snaps to the nearest track; a snap far from the stop means
-    // there is no railway there, and an arc reads better than a detour.
-    const km = (a: LngLat, b: LngLat) =>
-      Math.hypot((a[0] - b[0]) * Math.cos((a[1] * Math.PI) / 180), a[1] - b[1]) * 111;
-    if (km(coords[0]!, from) > 25 || km(coords[coords.length - 1]!, to) > 25) {
+    // A city centre is often too far from a track for BRouter to snap to,
+    // so a miss is retried from the nearest stations.
+    let hit = await brouterRail(from, to, ctrl.signal);
+    if (!hit) {
+      const [sa, sb] = await Promise.all([nearestStation(from, ctrl.signal), nearestStation(to, ctrl.signal)]);
+      if (sa || sb) hit = await brouterRail(sa ?? from, sb ?? to, ctrl.signal);
+    }
+    if (!hit) return degraded('no-rail-route');
+    const coords = hit.coords;
+    // A snap far from the stop means there is no railway there, and an arc
+    // reads better than a long detour.
+    if (kmBetween(coords[0]!, from) > 25 || kmBetween(coords[coords.length - 1]!, to) > 25) {
       return degraded('no-rail-nearby');
     }
     let geometry = simplifyLine(coords, 0.0015);
     if (geometry.length > MAX_POINTS) geometry = simplifyLine(coords, 0.006);
     // Start and end exactly at the stops, so the train leaves from the pin.
     geometry = [from, ...geometry, to];
-    const length = Number(f?.properties?.['track-length']);
-    const time = Number(f?.properties?.['total-time']);
     return NextResponse.json(
       {
         geometry,
         profile: 'rail',
-        distanceMeters: Number.isFinite(length) ? length : null,
-        durationSeconds: Number.isFinite(time) ? time : null,
+        distanceMeters: hit.length,
+        durationSeconds: hit.time,
         points: geometry.length,
         rawPoints: coords.length,
       },
