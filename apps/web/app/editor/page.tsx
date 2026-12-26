@@ -54,6 +54,7 @@ import { CameraPanel } from '../../components/CameraPanel';
 import { AudioPanel } from '../../components/AudioPanel';
 import { AudioPreview, type AudioSource } from '../../lib/audioSource';
 import { PlaceSearch } from '../../components/PlaceSearch';
+import { MapControls } from '../../components/MapControls';
 import { StopPlacer } from '../../components/StopPlacer';
 import { TimelineImport, type TimelinePick } from '../../components/TimelineImport';
 import type { LegLookChange } from '../../components/LegLook';
@@ -369,6 +370,8 @@ export default function Editor() {
       format: { width: out.width, height: out.height, fps },
       zoomPreset: camera.zoomPreset,
       stopZooms: camera.stopZooms,
+      stopBearings: camera.stopBearings,
+      stopPitches: camera.stopPitches,
       shot: camera.shot,
       arc: camera.arc,
       bearing: camera.bearing,
@@ -648,6 +651,8 @@ export default function Editor() {
       format: { ...scaledDims(initial.format, initial.res), fps: params.get('fps') === '60' ? 60 : 30 },
       zoomPreset: initial.camera.zoomPreset,
       stopZooms: initial.camera.stopZooms,
+      stopBearings: initial.camera.stopBearings,
+      stopPitches: initial.camera.stopPitches,
       arc: initial.camera.arc,
       bearing: initial.camera.bearing,
       bearingMode: initial.camera.bearingMode,
@@ -675,6 +680,8 @@ export default function Editor() {
         center: bootProject.camera[0]!.camera.center,
         zoom: bootProject.camera[0]!.camera.zoom,
         interactive: false,
+        // Stops can be tilted up to 85° (MapLibre's default stops at 60).
+        maxPitch: 85,
         attributionControl: false,
         pixelRatio: 1,
         fadeDuration: 0,
@@ -1544,7 +1551,45 @@ export default function Editor() {
    * on whatever ends up in that slot.
    */
   const editStopZooms = (fn: (prev: (number | null)[]) => (number | null)[]) =>
-    setCamera((prev) => ({ ...prev, stopZooms: fn(prev.stopZooms) }));
+    setCamera((prev) => {
+      // Rotation and tilt saved from the map move with their stop too. They
+      // are padded first, so an append lands on the right stop.
+      const pad = (list: (number | null)[] | undefined) => {
+        const out = [...(list ?? [])];
+        while (out.length < stops.length) out.push(null);
+        return out.slice(0, stops.length);
+      };
+      const next = { ...prev, stopZooms: fn(prev.stopZooms) };
+      if (prev.stopBearings?.some((v) => v !== null)) next.stopBearings = fn(pad(prev.stopBearings));
+      else delete next.stopBearings;
+      if (prev.stopPitches?.some((v) => v !== null)) next.stopPitches = fn(pad(prev.stopPitches));
+      else delete next.stopPitches;
+      return next;
+    });
+
+  /** Save a view picked on the map (zoom, rotation, tilt) on one stop. */
+  const setStopView = (i: number, view: { zoom: number; bearing: number; pitch: number } | null) => {
+    setCamera((prev) => {
+      const pad = (list: (number | null)[] | undefined) => {
+        const out = [...(list ?? [])];
+        while (out.length < stops.length) out.push(null);
+        return out;
+      };
+      const zooms = pad(prev.stopZooms);
+      const bearings = pad(prev.stopBearings);
+      const pitches = pad(prev.stopPitches);
+      if (view) zooms[i] = Math.round(view.zoom * 10) / 10;
+      bearings[i] = view ? ((Math.round(view.bearing) % 360) + 360) % 360 : null;
+      pitches[i] = view ? Math.round(view.pitch) : null;
+      return { ...prev, stopZooms: zooms, stopBearings: bearings, stopPitches: pitches };
+    });
+    if (!view) return;
+    track('stop_view_saved', { pitch: Math.round(view.pitch) });
+    // Show the stop with its new view once the project has recompiled.
+    const proj = projectRef.current;
+    const arrive = i === 0 ? 0 : proj?.routes.find((r) => r.id === `route-${i}`)?.endMs ?? playheadRef.current;
+    setTimeout(() => seek(arrive + (i === 0 ? 0 : 250)), 120);
+  };
 
   /** Marker overrides are positional too, and move with their stop. */
   const editPinOverrides = (
@@ -2442,6 +2487,9 @@ export default function Editor() {
             legStatuses={legStatuses}
             legMetrics={legMetrics}
             stopZooms={camera.stopZooms}
+            stopBearings={camera.stopBearings}
+            stopPitches={camera.stopPitches}
+            onClearView={(i) => setStopView(i, null)}
             autoZooms={autoZooms}
             onRemove={removeStop}
             onMove={moveStop}
@@ -3451,6 +3499,15 @@ export default function Editor() {
           </div>
         )}
         </div>
+        {mapRef.current && booted && (
+          <MapControls
+            map={mapRef.current}
+            enabled={ready && !!project && !playing && !exporting && !stopPlacing && placing === null && !styleLoading}
+            stops={stops}
+            onUseView={(i, view) => setStopView(i, view)}
+            onReset={() => seek(playheadRef.current)}
+          />
+        )}
         <canvas
           ref={overlayRef}
           data-testid="title-overlay"

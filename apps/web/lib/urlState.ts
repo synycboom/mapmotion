@@ -102,6 +102,10 @@ export interface CameraSettings {
   easing: EasingId;
   /** Per-stop zoom override, parallel to stops. `null` = use the preset. */
   stopZooms: (number | null)[];
+  /** Per-stop rotation saved from the map ("Use this view"), parallel to stops. */
+  stopBearings?: (number | null)[];
+  /** Per-stop tilt saved from the map, parallel to stops. */
+  stopPitches?: (number | null)[];
   /** 'stops' (default), 'whole' route in frame, or 'follow' the vehicle. */
   shot?: 'stops' | 'whole' | 'follow';
 }
@@ -221,6 +225,20 @@ export function encodeState(s: UrlState): string {
     );
   }
 
+  // Rotation and tilt saved from the map, in the same shape as sz.
+  for (const [key, list] of [['sb', c.stopBearings], ['sp', c.stopPitches]] as const) {
+    const vals = (list ?? []).slice(0, s.stops.length);
+    if (vals.some((v) => v !== null && v !== undefined)) {
+      params.set(
+        key,
+        Array.from({ length: s.stops.length }, (_, i) => {
+          const v = vals[i];
+          return v === null || v === undefined ? STOP_ZOOM_AUTO : String(Math.round(v));
+        }).join(STOP_ZOOM_SEP),
+      );
+    }
+  }
+
   params.set('f', s.format);
   params.set('style', s.styleId);
   if (s.speed !== 1) params.set('spd', String(s.speed));
@@ -304,6 +322,19 @@ export function decodeState(
       })
     : base.stopZooms;
 
+  const perStop = (key: string, lo: number, hi: number, wrap: boolean, fallbackList?: (number | null)[]) => {
+    const raw = p.get(key);
+    if (!raw) return fallbackList;
+    return raw.split(STOP_ZOOM_SEP).map((chunk) => {
+      if (chunk === STOP_ZOOM_AUTO || chunk === '') return null;
+      const n = Number(chunk);
+      if (!Number.isFinite(n)) return null;
+      return wrap ? ((n % 360) + 360) % 360 : Math.min(hi, Math.max(lo, n));
+    });
+  };
+  const stopBearings = perStop('sb', 0, 360, true, base.stopBearings);
+  const stopPitches = perStop('sp', 0, 85, false, base.stopPitches);
+
   const camera: CameraSettings = {
     // An unknown preset id resolves to 'auto' rather than silently framing
     // everything at zoom 5.
@@ -314,6 +345,8 @@ export function decodeState(
     orbit: p.has('orb') ? clampOrbit(orbitRaw) : base.orbit,
     easing: easingFromCode(p.get('ez')) ?? base.easing,
     stopZooms,
+    ...(stopBearings ? { stopBearings } : {}),
+    ...(stopPitches ? { stopPitches } : {}),
     ...(p.get('shot') === 'whole' || p.get('shot') === 'follow' ? { shot: p.get('shot') as 'whole' } : {}),
   };
 

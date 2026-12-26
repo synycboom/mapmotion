@@ -354,6 +354,10 @@ export function compileTrip(
 
     t += legMs;
     if (!isWaypoint(stops, i - 1)) spin += orbitFor(i - 1);
+    // A rotation set on this stop is the view the camera arrives at, exactly:
+    // the turn carried over from earlier orbits is dropped here.
+    const fixed = opts.stopBearings?.[i];
+    if (fixed !== null && fixed !== undefined && Number.isFinite(fixed)) spin = 0;
     camera.push({
       tMs: t,
       camera: cam(to.coordinate, zoomFor(i), bearingFor(i, 'arrive') + spin, pitchFor(i)),

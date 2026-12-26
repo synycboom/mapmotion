@@ -183,3 +183,7 @@ body > dialog:not(.assistant-review) { background: #0f1a2c; color: #e6edf5; bord
 @media (max-width: 440px) {
   .director-ask-word { display: none; }
 }
+
+/* The preview map while it can be explored (components/MapControls.tsx). */
+.mm-explore { cursor: grab; }
+.mm-explore:active { cursor: grabbing; }

@@ -103,3 +103,19 @@ describe('camera shots', async () => {
     expect(p.format.durationMs).toBe(compileTrip('t', stops, { format: { width: 1280, height: 720 } }).format.durationMs);
   });
 });
+
+describe('views saved from the map', () => {
+  it('arrives at a stop with exactly the rotation and tilt saved on it', async () => {
+    const { compileTrip } = await import('../src');
+    const stops = [
+      { name: 'A', coordinate: [0, 0] as [number, number] },
+      { name: 'B', coordinate: [5, 3] as [number, number] },
+      { name: 'C', coordinate: [9, 1] as [number, number] },
+    ];
+    const p = compileTrip('t', stops, { orbitDeg: 12, stopBearings: [null, 20, null], stopPitches: [null, 55, null] });
+    const r = p.routes.find((x) => x.id === 'route-1')!;
+    const k = p.camera.find((c) => Math.abs(c.tMs - r.endMs) < 1)!;
+    expect(k.camera.bearing).toBe(20);
+    expect(k.camera.pitch).toBe(55);
+  });
+});

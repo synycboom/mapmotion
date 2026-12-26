@@ -107,6 +107,8 @@ export function NoteEditor({
   } | null>(null);
   const [hoverCursor, setHoverCursor] = useState('default');
   const [dragging, setDragging] = useState<Handle | null>(null);
+  /** The mouse is over a note, so this layer takes the next press. */
+  const [armed, setArmed] = useState(false);
 
   // Follow the map: the camera moves while the playhead is scrubbed.
   useEffect(() => {
@@ -407,6 +409,43 @@ export function NoteEditor({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selected, annotations, onChange, onDelete, onSelect]);
 
+  // Between notes the map underneath can be moved (components/MapControls),
+  // so this layer only takes presses on a note, on a selected note's
+  // handles, or while a drag is under way. A capture listener on the parent
+  // sees every press first: a mouse is armed on hover, and a finger tap on a
+  // note selects it without the map seeing the tap.
+  const pickRef = useRef(pick);
+  pickRef.current = pick;
+  const selectRef = useRef(onSelect);
+  selectRef.current = onSelect;
+  const selectedRef = useRef(selected);
+  selectedRef.current = selected;
+  useEffect(() => {
+    const root = rootRef.current;
+    const parent = root?.parentElement;
+    if (!root || !parent) return;
+    const move = (e: PointerEvent) => {
+      if (e.pointerType !== 'mouse' || drag.current) return;
+      setArmed(pickRef.current(local(e)) !== null);
+    };
+    const down = (e: PointerEvent) => {
+      if (drag.current || root.contains(e.target as Node)) return;
+      const i = pickRef.current(local(e));
+      if (i === null) return;
+      e.preventDefault();
+      e.stopPropagation();
+      selectRef.current(i);
+    };
+    parent.addEventListener('pointermove', move, true);
+    parent.addEventListener('pointerdown', down, true);
+    return () => {
+      parent.removeEventListener('pointermove', move, true);
+      parent.removeEventListener('pointerdown', down, true);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const live = selected !== null || armed || dragging !== null;
+
   const sel = selected !== null && visible(selected) ? frames[selected] : null;
   const selNote = selected !== null ? annotations[selected] : undefined;
   const touchish = useMemo(() => typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches, []);
@@ -427,6 +466,7 @@ export function NoteEditor({
         inset: 0,
         zIndex: 2,
         outline: 'none',
+        pointerEvents: live ? 'auto' : 'none',
         cursor: dragging === 'body' ? 'move' : dragging === 'rotate' ? ROTATE_CURSOR : hoverCursor,
         // With a note selected, a finger drag edits it; otherwise the page
         // still scrolls when you swipe over the preview.
