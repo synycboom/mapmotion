@@ -384,6 +384,7 @@ export default function Editor() {
       pinOverrides,
       showVehicles: extras.vehicle,
       vehicleScale: extras.vehicleSize,
+      vehicle3d: extras.vehicle3d === true,
       legDistances: legMetrics.map((m) => m?.distanceMeters ?? null),
       legDurations2: legMetrics.map((m) => m?.durationSeconds ?? null),
       dwellMs: Math.round(1200 / speed),
@@ -433,6 +434,7 @@ export default function Editor() {
     extras.popLabels,
     extras.vehicle,
     extras.vehicleSize,
+    extras.vehicle3d,
     extras.recap,
     extras.recapCard,
     extras.holdEnd,
@@ -2550,6 +2552,18 @@ export default function Editor() {
                   style={{ flex: 1 }}
                 />
               </div>
+            )}
+            {extras.vehicle && (
+              <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, margin: '4px 0 0 22px' }}>
+                <input
+                  data-testid="extra-vehicle-3d"
+                  type="checkbox"
+                  checked={extras.vehicle3d === true}
+                  disabled={exporting}
+                  onChange={(e) => setExtras((x) => ({ ...x, vehicle3d: e.target.checked }))}
+                />
+                3D vehicles that turn and tilt with the camera
+              </label>
             )}
             <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, marginTop: 6 }}>
               <input

@@ -218,6 +218,7 @@ export function decodeExtras(raw: string | null, defaults: { pin: PinAppearance 
       popLabels: t.popLabels === true,
       vehicle: t.vehicle !== false,
       vehicleSize: num(t.vehicleSize, 0.6, 2, 1),
+      ...(t.vehicle3d === true ? { vehicle3d: true } : {}),
       ...(t.noMark === true ? { noMark: true } : {}),
       ...(t.clouds === true ? { clouds: true } : {}),
       ...(t.flightShadow === true ? { flightShadow: true } : {}),

@@ -25,6 +25,8 @@ export interface TravelExtras {
   vehicle: boolean;
   /** Vehicle size multiplier, 0.6–2. */
   vehicleSize: number;
+  /** Vehicles as 3D models that turn and tilt with the camera. */
+  vehicle3d?: boolean;
   /** Year recap: country counter with flags and a closing totals card. */
   recap?: boolean;
   /** Light up each country as the route reaches it. */

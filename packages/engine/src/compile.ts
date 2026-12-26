@@ -117,6 +117,8 @@ export interface TripOptions {
   showVehicles?: boolean;
   /** Vehicle size multiplier. Default 1. */
   vehicleScale?: number;
+  /** Draw vehicles as 3D models that turn and tilt with the camera. */
+  vehicle3d?: boolean;
   /** Router-reported distance/duration per leg, for on-screen labels. */
   legDistances?: readonly (number | null | undefined)[];
   legDurations2?: readonly (number | null | undefined)[];
@@ -348,7 +350,7 @@ export function compileTrip(
               icon,
               color,
               size: Math.min(2.5, Math.max(0.4, opts.vehicleScale ?? 1)),
-              ...(isUprightIcon(icon) ? { upright: true } : {}),
+              ...(isUprightIcon(icon) ? { upright: true } : opts.vehicle3d ? { model: true } : {}),
             },
     });
 

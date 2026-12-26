@@ -249,3 +249,15 @@ describe('vehicle motion through sceneAt', () => {
     expect(sceneAt(p, p.routes[0]!.startMs + 100).vehicles).toEqual({});
   });
 });
+
+describe('3D vehicles', () => {
+  it('marks vehicles as models when asked, but not upright ones', () => {
+    const p = compileTrip('t', STOPS, { legModes: ['air'], vehicle3d: true });
+    expect(p.routes[0]!.vehicle?.model).toBe(true);
+    const flat = compileTrip('t', STOPS, { legModes: ['air'] });
+    expect(flat.routes[0]!.vehicle?.model).toBeUndefined();
+    const balloon = compileTrip('t', [{ ...STOPS[0]!, legVehicle: 'balloon' }, STOPS[1]!], { legModes: ['air'], vehicle3d: true });
+    expect(balloon.routes[0]!.vehicle?.model).toBeUndefined();
+    expect(balloon.routes[0]!.vehicle?.upright).toBe(true);
+  });
+});

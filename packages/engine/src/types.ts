@@ -71,6 +71,8 @@ export interface VehicleConfig {
    * photo). Emoji are mirrored to face the way they travel.
    */
   upright?: boolean;
+  /** Drawn as a 3D model (where the renderer has one) instead of a flat icon. */
+  model?: boolean;
 }
 
 export interface RouteTrack {
