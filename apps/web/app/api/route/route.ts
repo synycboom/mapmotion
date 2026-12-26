@@ -27,12 +27,12 @@ const UPSTREAM_BY_PROFILE: Record<string, string> = {
 // that follows OpenStreetMap railway tracks.
 const RAIL_UPSTREAM = 'https://brouter.de/brouter';
 const TIMEOUT_MS = 6000;
-const RAIL_TIMEOUT_MS = 25000;
+const RAIL_TIMEOUT_MS = 55000;
 const MAX_POINTS = 1200;
 
 export const runtime = 'nodejs';
 // A rail route may need a couple of retries on a busy public router.
-export const maxDuration = 30;
+export const maxDuration = 60;
 
 export async function GET(req: Request) {
   const { searchParams } = new URL(req.url);
